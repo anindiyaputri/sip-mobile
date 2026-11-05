@@ -1149,7 +1149,7 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Konfirmasi'),
+            child: const Text('Ya, Kembalikan'),
           ),
         ],
       ),
@@ -2505,7 +2505,7 @@ class LoansPage extends StatelessWidget {
             ),
           const SizedBox(height: 24),
           Text(
-            'Riwayat Pengembalian (${returnedLoans.length})',
+            'Sudah Dikembalikan (${returnedLoans.length})',
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),

@@ -554,6 +554,7 @@ void main() {
       await tester.tap(find.text('Buku').last);
       await tester.pumpAndSettle();
       expect(find.text('Pinjam Buku'), findsOneWidget);
+      expect(find.text('Kembalikan Buku'), findsNothing);
       await tester.tap(find.text('Pinjam Buku'));
       await tester.pumpAndSettle();
       expect(find.text('Konfirmasi peminjaman'), findsOneWidget);
@@ -600,7 +601,7 @@ void main() {
 
       await tester.tap(find.text('Kembalikan Buku').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Konfirmasi'));
+      await tester.tap(find.text('Ya, Kembalikan'));
       await tester.pumpAndSettle();
       expect(
         find.text('Buku Riwayat Uji berhasil dikembalikan.'),
@@ -871,9 +872,9 @@ void main() {
     await tester.tap(find.byTooltip('Proses pengembalian').first);
     await tester.pumpAndSettle();
     expect(find.text('Konfirmasi pengembalian'), findsOneWidget);
-    await tester.tap(find.text('Konfirmasi'));
+    await tester.tap(find.text('Ya, Kembalikan'));
     await tester.pumpAndSettle();
-    expect(find.text('Riwayat Pengembalian (1)'), findsOneWidget);
+    expect(find.text('Sudah Dikembalikan (1)'), findsOneWidget);
     expect(find.text('Sedang Dipinjam (0)'), findsOneWidget);
     expect((await libraryStore.load()).loans.single.status, 'Dikembalikan');
 
