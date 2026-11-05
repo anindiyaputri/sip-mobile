@@ -310,7 +310,7 @@ void main() {
     expect(find.text('Data Anggota'), findsNothing);
     expect(find.text('Peminjaman'), findsNothing);
     expect(find.text('Pengembalian'), findsNothing);
-    expect(find.text('Buku Sedang Dipinjam'), findsOneWidget);
+    expect(find.text('Aktivitas Transaksi Terbaru'), findsOneWidget);
     expect(find.text('Beranda'), findsOneWidget);
     expect(find.text('Buku'), findsOneWidget);
     expect(find.text('Anggota'), findsWidgets);
@@ -760,8 +760,9 @@ void main() {
             books: const [],
             members: const [],
             loans: loans,
-            isAdmin: true,
-            loansTabIndex: 3,
+            isAdmin: false,
+            role: UserRole.siswa,
+            loansTabIndex: 2,
             onSelectTab: (index) => selectedTab = index,
             onSearch: (_) {},
             onNotification: () {},
@@ -773,7 +774,7 @@ void main() {
     expect(find.byType(BorrowedBookCard), findsNWidgets(3));
     expect(find.text('Terlambat'), findsOneWidget);
     expect(find.text('Buku Keempat'), findsNothing);
-    expect(find.text('Buku yang sudah dikembalikan'), findsNothing);
+    expect(find.text('Buku yang sudah dikembalikan'), findsOneWidget);
     expect(find.text('Anggota Pertama'), findsOneWidget);
     final title = tester.widget<Text>(
       find.text(
@@ -785,7 +786,216 @@ void main() {
 
     await tester.ensureVisible(find.text('Lihat Semua'));
     await tester.tap(find.text('Lihat Semua'));
-    expect(selectedTab, 3);
+    expect(selectedTab, 2);
+  });
+
+  testWidgets('Guru and Siswa dashboards share the style but differ by role', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final role in [UserRole.guru, UserRole.siswa]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DashboardContent(
+              books: const [
+                Book(
+                  id: 1,
+                  title: 'Buku Rekomendasi',
+                  author: 'Penulis',
+                  category: 'Umum',
+                  copies: 2,
+                ),
+              ],
+              members: const [],
+              loans: const [],
+              isAdmin: false,
+              role: role,
+              userName: 'Ayu',
+              availableCopies: 2,
+              availableBookCopies: (_) => 2,
+              loansTabIndex: 2,
+              onSelectTab: (_) {},
+              onSearch: (_) {},
+              onNotification: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Buku Rekomendasi'), findsOneWidget);
+      expect(find.text('Buku Sedang Dipinjam'), findsOneWidget);
+      if (role == UserRole.guru) {
+        expect(find.text('Selamat beraktivitas, Ayu'), findsOneWidget);
+        expect(find.text('Koleksi untuk Guru'), findsOneWidget);
+      } else {
+        expect(find.text('Hai, Ayu'), findsOneWidget);
+        expect(find.text('Rekomendasi Buku'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('Admin dashboard uses current library and account summaries', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DashboardContent(
+            books: const [
+              Book(
+                id: 1,
+                title: 'Buku Aktif',
+                author: 'Penulis',
+                category: 'Umum',
+                copies: 2,
+              ),
+            ],
+            members: const [
+              Member(
+                id: 1,
+                name: 'Anggota Uji',
+                phone: '',
+                email: 'anggota@example.test',
+              ),
+            ],
+            loans: [
+              Loan(
+                id: 1,
+                bookId: 1,
+                memberId: 1,
+                bookTitle: 'Buku Aktif',
+                memberName: 'Anggota Uji',
+                borrowedAt: DateTime(2026, 11, 1),
+                dueAt: DateTime(2026, 11, 8),
+              ),
+              Loan(
+                id: 2,
+                bookId: 1,
+                memberId: 1,
+                bookTitle: 'Buku Selesai',
+                memberName: 'Anggota Uji',
+                borrowedAt: DateTime(2026, 10, 1),
+                dueAt: DateTime(2026, 10, 8),
+                returnedAt: DateTime(2026, 10, 7),
+              ),
+            ],
+            isAdmin: true,
+            role: UserRole.admin,
+            userName: 'Admin SIP',
+            accountCount: 3,
+            loansTabIndex: 3,
+            onManageUsers: () {},
+            onSelectTab: (_) {},
+            onSearch: (_) {},
+            onNotification: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Pusat pengelolaan perpustakaan · Admin'), findsOneWidget);
+    expect(find.text('Judul Buku'), findsOneWidget);
+    expect(find.text('Anggota'), findsOneWidget);
+    expect(find.text('Pengguna'), findsOneWidget);
+    expect(find.text('Peminjaman Aktif'), findsOneWidget);
+    expect(find.text('Pengembalian'), findsOneWidget);
+    expect(find.text('Buku Selesai'), findsOneWidget);
+    expect(find.text('Kelola Akun Pengguna'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('book catalog search preserves the borrow action', (
+    WidgetTester tester,
+  ) async {
+    final session = await ensureTestAdmin();
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var query = '';
+    const books = [
+      Book(
+        id: 1,
+        title: 'Jaringan Komputer',
+        author: 'Penulis A',
+        category: 'TKJ',
+        copies: 2,
+      ),
+      Book(
+        id: 2,
+        title: 'Desain Visual',
+        author: 'Penulis B',
+        category: 'Multimedia',
+        copies: 1,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => BooksPage(
+            session: session,
+            books: books,
+            availableCopies: (book) => book.copies,
+            searchQuery: query,
+            onSearchChanged: (value) => setState(() => query = value),
+            onBorrow: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Jaringan Komputer'), findsOneWidget);
+    expect(find.text('Desain Visual'), findsOneWidget);
+    expect(find.text('Pinjam Buku'), findsNWidgets(2));
+    await tester.enterText(find.byType(TextField), 'Multimedia');
+    await tester.pumpAndSettle();
+    expect(find.text('Desain Visual'), findsOneWidget);
+    expect(find.text('Jaringan Komputer'), findsNothing);
+    expect(find.text('Pinjam Buku'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('admin can search the locally stored user accounts', (
+    WidgetTester tester,
+  ) async {
+    final session = await ensureTestAdmin();
+    await accountStore.createAccount(
+      session: session,
+      login: 'guru@example.test',
+      password: 'password123',
+      role: UserRole.guru,
+    );
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UserAccountsPage(
+          session: session,
+          members: const [],
+          accountStore: accountStore,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('admin@email.com'), findsOneWidget);
+    expect(find.text('guru@example.test'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'guru');
+    await tester.pumpAndSettle();
+    expect(find.text('admin@email.com'), findsNothing);
+    expect(find.text('guru@example.test'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('book list contains searchable TKJ, RPL, and Multimedia titles', (

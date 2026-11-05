@@ -558,9 +558,11 @@ class _LoanReportsPageState extends State<LoanReportsPage> {
       LoanReportStatus.returned => 'Dikembalikan',
       LoanReportStatus.overdue => 'Terlambat',
     };
-    final statusColor = status == LoanReportStatus.overdue
-        ? const Color(0xFFB54708)
-        : primary;
+    final statusColor = switch (status) {
+      LoanReportStatus.overdue => const Color(0xFFB54708),
+      LoanReportStatus.returned => const Color(0xFF27845A),
+      LoanReportStatus.all || LoanReportStatus.borrowed => primary,
+    };
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       elevation: 1,

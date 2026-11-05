@@ -31,6 +31,16 @@ class SipMobileApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const primary = Color(0xFF3157D5);
+    const ink = Color(0xFF17233D);
+    const muted = Color(0xFF667085);
+    const outline = Color(0xFFE4E9F2);
+    const radius = 16.0;
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: primary,
+      surface: Colors.white,
+      brightness: Brightness.light,
+    );
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'SIP Mobile',
@@ -38,7 +48,108 @@ class SipMobileApp extends StatelessWidget {
         useMaterial3: true,
         fontFamily: 'Arial',
         scaffoldBackgroundColor: const Color(0xFFF7F8FC),
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF3157D5)),
+        colorScheme: colorScheme,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFFF7F8FC),
+          foregroundColor: ink,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          centerTitle: false,
+          titleTextStyle: TextStyle(
+            color: ink,
+            fontFamily: 'Arial',
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.25,
+          ),
+        ),
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radius),
+            side: const BorderSide(color: outline),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 15,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radius),
+            borderSide: const BorderSide(color: outline),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radius),
+            borderSide: const BorderSide(color: outline),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radius),
+            borderSide: const BorderSide(color: primary, width: 1.5),
+          ),
+          errorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radius),
+            borderSide: const BorderSide(color: Color(0xFFBA1A1A)),
+          ),
+          focusedErrorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radius),
+            borderSide: const BorderSide(color: Color(0xFFBA1A1A), width: 1.5),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            side: const BorderSide(color: outline),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        snackBarTheme: const SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: ink,
+          contentTextStyle: TextStyle(color: Colors.white),
+        ),
+        dialogTheme: DialogThemeData(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          titleTextStyle: const TextStyle(
+            color: ink,
+            fontFamily: 'Arial',
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+          ),
+          contentTextStyle: const TextStyle(
+            color: muted,
+            fontFamily: 'Arial',
+            fontSize: 14,
+            height: 1.45,
+          ),
+        ),
       ),
       home: SplashScreen(
         accountStore: accountStore,
@@ -361,8 +472,8 @@ class _LoginPageState extends State<LoginPage> {
                             keyboardType: TextInputType.text,
                             textInputAction: TextInputAction.next,
                             decoration: _loginInputDecoration(
-                              label: 'Email atau username',
-                              hint: 'nama@email.com atau username',
+                              label: 'Email / username',
+                              hint: 'nama@email.com',
                               icon: Icons.email_outlined,
                             ),
                             validator: (value) {
@@ -648,6 +759,7 @@ class _DashboardPageState extends State<DashboardPage> {
   final _profileStore = UserProfileLocalStore();
   bool _isLoadingLibrary = true;
   bool _isSavingTransaction = false;
+  int? _accountCount;
   List<Book> _books = [];
   List<Member> _members = [];
   List<Loan> _loans = [];
@@ -914,6 +1026,7 @@ class _DashboardPageState extends State<DashboardPage> {
         _loans = snapshot.loans;
         _isLoadingLibrary = false;
       });
+      if (_isAdmin) _refreshAccountCount();
     } on Exception catch (error) {
       if (!mounted) return;
       setState(() => _isLoadingLibrary = false);
@@ -963,6 +1076,15 @@ class _DashboardPageState extends State<DashboardPage> {
   List<Loan> get _visibleLoans {
     if (_isAdmin) return _loans;
     return _loans.where((loan) => loan.ownerUserId == _session.userId).toList();
+  }
+
+  Future<void> _refreshAccountCount() async {
+    try {
+      final accounts = await _accountStore.listAccounts(_session);
+      if (mounted) setState(() => _accountCount = accounts.length);
+    } on Exception catch (error) {
+      if (mounted) _showMessage('Jumlah akun gagal dimuat: $error');
+    }
   }
 
   int _activeLoansForBook(int bookId) => _loans
@@ -1183,6 +1305,7 @@ class _DashboardPageState extends State<DashboardPage> {
             books: _books,
             availableCopies: _availableCopies,
             searchQuery: _bookSearch,
+            onSearchChanged: (query) => setState(() => _bookSearch = query),
             onBorrow: _canBorrow ? _borrowBook : null,
             isSavingTransaction: _isSavingTransaction,
             onAdd: _addBook,
@@ -1229,6 +1352,7 @@ class _DashboardPageState extends State<DashboardPage> {
             books: _books,
             availableCopies: _availableCopies,
             searchQuery: _bookSearch,
+            onSearchChanged: (query) => setState(() => _bookSearch = query),
             onBorrow: _canBorrow ? _borrowBook : null,
             isSavingTransaction: _isSavingTransaction,
           );
@@ -1249,6 +1373,16 @@ class _DashboardPageState extends State<DashboardPage> {
       members: _isAdmin ? _members : const [],
       loans: _visibleLoans,
       isAdmin: _isAdmin,
+      role: _session.role,
+      userName: _userProfile.name?.trim().isNotEmpty == true
+          ? _userProfile.name!.trim()
+          : _session.login,
+      accountCount: _accountCount,
+      availableCopies: _books.fold<int>(
+        0,
+        (total, book) => total + _availableCopies(book),
+      ),
+      availableBookCopies: _availableCopies,
       loansTabIndex: _isAdmin ? 3 : 2,
       onManageUsers: _isAdmin ? () => setState(() => _selectedIndex = 6) : null,
       onSelectTab: _selectTab,
@@ -1280,6 +1414,7 @@ class _DashboardPageState extends State<DashboardPage> {
     final tabCount = _isAdmin ? 6 : 4;
     if (index < 0 || index >= tabCount) return;
     setState(() => _selectedIndex = index);
+    if (index == 0 && _isAdmin) _refreshAccountCount();
   }
 
   Future<void> _addBook() async {
@@ -1565,6 +1700,11 @@ class DashboardContent extends StatelessWidget {
     required this.loans,
     required this.isAdmin,
     required this.loansTabIndex,
+    this.role,
+    this.userName = '',
+    this.accountCount,
+    this.availableCopies = 0,
+    this.availableBookCopies,
     this.onManageUsers,
     required this.onSelectTab,
     required this.onSearch,
@@ -1576,6 +1716,11 @@ class DashboardContent extends StatelessWidget {
   final List<Loan> loans;
   final bool isAdmin;
   final int loansTabIndex;
+  final UserRole? role;
+  final String userName;
+  final int? accountCount;
+  final int availableCopies;
+  final int Function(Book)? availableBookCopies;
   final VoidCallback? onManageUsers;
   final ValueChanged<int> onSelectTab;
   final ValueChanged<String> onSearch;
@@ -1583,227 +1728,527 @@ class DashboardContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final activeLoans = loans.where((loan) => loan.returnedAt == null).toList();
+    final activeLoans = loans.where((loan) => loan.returnedAt == null).toList()
+      ..sort((a, b) => b.borrowedAt.compareTo(a.borrowedAt));
+    final recentLoans = [...loans]
+      ..sort(
+        (a, b) => (b.returnedAt ?? b.borrowedAt).compareTo(
+          a.returnedAt ?? a.borrowedAt,
+        ),
+      );
+    final recentActivity = isAdmin
+        ? recentLoans
+        : recentLoans.where((loan) => loan.returnedAt != null).toList();
+    final returnedCount = loans.where((loan) => loan.returnedAt != null).length;
     final today = DateTime.now();
-    final totalCopies = books.fold<int>(0, (sum, book) => sum + book.copies);
+    final roleLabel = role?.label ?? (isAdmin ? 'Admin' : 'Siswa');
+    final isTeacher = role == UserRole.guru;
+    final displayName = userName.trim().isEmpty ? roleLabel : userName.trim();
+    final availableTitles = books
+        .where((book) => (availableBookCopies?.call(book) ?? book.copies) > 0)
+        .take(3)
+        .toList();
+
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // HEADER
-            Row(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF3157D5),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(
-                    Icons.local_library,
-                    color: Colors.white,
-                    size: 27,
+                Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primary,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.local_library_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'SIP Mobile',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Sistem Informasi Perpustakaan',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF667085),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Notifikasi',
+                      onPressed: onNotification,
+                      icon: const Icon(Icons.notifications_none_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 26),
+                Text(
+                  isAdmin
+                      ? 'Selamat Datang, $displayName'
+                      : isTeacher
+                      ? 'Selamat beraktivitas, $displayName'
+                      : 'Hai, $displayName',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.45,
                   ),
                 ),
-                const SizedBox(width: 12),
-
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(height: 6),
+                Text(
+                  isAdmin
+                      ? 'Pusat pengelolaan perpustakaan · $roleLabel'
+                      : isTeacher
+                      ? 'Pantau koleksi dan batas pengembalian · Guru'
+                      : 'Jelajahi koleksi dan temukan bacaan · Siswa',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 1.4,
+                    color: Color(0xFF667085),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  onChanged: onSearch,
+                  onSubmitted: (_) => onSelectTab(1),
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    hintText: 'Cari judul, pengarang, atau kategori',
+                    prefixIcon: Icon(Icons.search_rounded),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                const _DashboardSectionTitle(title: 'Ringkasan'),
+                const SizedBox(height: 11),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns = constraints.maxWidth >= 560 ? 3 : 2;
+                    final width =
+                        (constraints.maxWidth - 12 * (columns - 1)) / columns;
+                    final statistics = isAdmin
+                        ? [
+                            StatisticCard(
+                              icon: Icons.menu_book_rounded,
+                              title: 'Judul Buku',
+                              value: '${books.length}',
+                            ),
+                            StatisticCard(
+                              icon: Icons.people_alt_outlined,
+                              title: 'Anggota',
+                              value: '${members.length}',
+                            ),
+                            StatisticCard(
+                              icon: Icons.manage_accounts_outlined,
+                              title: 'Pengguna',
+                              value: accountCount?.toString() ?? '—',
+                            ),
+                            StatisticCard(
+                              icon: Icons.bookmark_border_rounded,
+                              title: 'Peminjaman Aktif',
+                              value: '${activeLoans.length}',
+                            ),
+                            StatisticCard(
+                              icon: Icons.assignment_return_outlined,
+                              title: 'Pengembalian',
+                              value: '$returnedCount',
+                            ),
+                          ]
+                        : [
+                            StatisticCard(
+                              icon: Icons.menu_book_rounded,
+                              title: isTeacher
+                                  ? 'Eksemplar Tersedia'
+                                  : 'Siap Dipinjam',
+                              value: '$availableCopies',
+                            ),
+                            StatisticCard(
+                              icon: Icons.bookmark_border_rounded,
+                              title: isTeacher
+                                  ? 'Peminjaman Saya'
+                                  : 'Buku Saya',
+                              value: '${activeLoans.length}',
+                            ),
+                          ];
+                    return Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: statistics
+                          .map((card) => SizedBox(width: width, child: card))
+                          .toList(),
+                    );
+                  },
+                ),
+                const SizedBox(height: 24),
+                _DashboardSectionTitle(
+                  title: isAdmin
+                      ? 'Akses Cepat'
+                      : isTeacher
+                      ? 'Katalog & Riwayat'
+                      : 'Mulai Membaca',
+                ),
+                const SizedBox(height: 11),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = (constraints.maxWidth - 10) / 2;
+                    final actions = isAdmin
+                        ? [
+                            _DashboardActionCard(
+                              icon: Icons.menu_book_outlined,
+                              title: 'Data Buku',
+                              onTap: () => onSelectTab(1),
+                            ),
+                            _DashboardActionCard(
+                              icon: Icons.people_outline_rounded,
+                              title: 'Data Anggota',
+                              onTap: () => onSelectTab(2),
+                            ),
+                            _DashboardActionCard(
+                              icon: Icons.swap_horiz_rounded,
+                              title: 'Transaksi',
+                              onTap: () => onSelectTab(3),
+                            ),
+                            _DashboardActionCard(
+                              icon: Icons.assessment_outlined,
+                              title: 'Laporan',
+                              onTap: () => onSelectTab(4),
+                            ),
+                            if (onManageUsers != null)
+                              _DashboardActionCard(
+                                icon: Icons.manage_accounts_outlined,
+                                title: 'Kelola Akun Pengguna',
+                                onTap: onManageUsers!,
+                              ),
+                          ]
+                        : [
+                            _DashboardActionCard(
+                              icon: Icons.search_rounded,
+                              title: isTeacher
+                                  ? 'Jelajahi Katalog'
+                                  : 'Cari & Pinjam Buku',
+                              onTap: () => onSelectTab(1),
+                            ),
+                            _DashboardActionCard(
+                              icon: Icons.history_rounded,
+                              title: 'Riwayat Saya',
+                              onTap: () => onSelectTab(loansTabIndex),
+                            ),
+                          ];
+                    return Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: actions
+                          .map(
+                            (action) => SizedBox(width: width, child: action),
+                          )
+                          .toList(),
+                    );
+                  },
+                ),
+                if (!isAdmin) ...[
+                  const SizedBox(height: 24),
+                  Row(
                     children: [
-                      Text(
-                        'SIP Mobile',
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.bold,
+                      const Expanded(
+                        child: _DashboardSectionTitle(
+                          title: 'Buku Sedang Dipinjam',
                         ),
                       ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Sistem Informasi Perpustakaan',
-                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                      TextButton(
+                        onPressed: () => onSelectTab(loansTabIndex),
+                        child: const Text('Lihat Semua'),
                       ),
                     ],
                   ),
-                ),
-
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: IconButton(
-                    onPressed: onNotification,
-                    icon: const Icon(Icons.notifications_none),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 28),
-
-            // WELCOME
-            const Text(
-              'Selamat Datang 👋',
-              style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
-            ),
-
-            const SizedBox(height: 5),
-
-            const Text(
-              'Kelola perpustakaan dengan lebih mudah.',
-              style: TextStyle(fontSize: 14, color: Colors.grey),
-            ),
-
-            const SizedBox(height: 20),
-
-            // SEARCH
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
+                  const SizedBox(height: 7),
+                  if (activeLoans.isEmpty)
+                    const _DashboardEmptyState(
+                      icon: Icons.menu_book_outlined,
+                      message: 'Tidak ada buku yang sedang dipinjam.',
+                    )
+                  else
+                    ...activeLoans
+                        .take(3)
+                        .map(
+                          (loan) => Padding(
+                            padding: const EdgeInsets.only(bottom: 9),
+                            child: BorrowedBookCard(
+                              title: loan.bookTitle,
+                              borrower: loan.memberName,
+                              dueDate: _formatDashboardDate(loan.dueAt),
+                              status: _isOverdueOn(loan.dueAt, today)
+                                  ? 'Terlambat'
+                                  : 'Dipinjam',
+                            ),
+                          ),
+                        ),
                 ],
-              ),
-              child: TextField(
-                onChanged: onSearch,
-                onSubmitted: (_) => onSelectTab(1),
-                decoration: const InputDecoration(
-                  icon: Icon(Icons.search),
-                  hintText: 'Cari judul, pengarang, atau kategori...',
-                  border: InputBorder.none,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // RINGKASAN
-            const Text(
-              'Ringkasan',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-
-            const SizedBox(height: 12),
-
-            Row(
-              children: [
-                Expanded(
-                  child: StatisticCard(
-                    icon: Icons.menu_book,
-                    title: 'Total Buku',
-                    value: '$totalCopies',
+                if (!isAdmin) ...[
+                  const SizedBox(height: 18),
+                  _DashboardSectionTitle(
+                    title: isTeacher
+                        ? 'Koleksi untuk Guru'
+                        : 'Rekomendasi Buku',
                   ),
-                ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: StatisticCard(
-                    icon: isAdmin ? Icons.people : Icons.bookmark,
-                    title: isAdmin ? 'Anggota' : 'Peminjaman Saya',
-                    value: isAdmin
-                        ? '${members.length}'
-                        : '${loans.where((loan) => loan.returnedAt == null).length}',
-                  ),
-                ),
-              ],
-            ),
-
-            if (isAdmin) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: StatisticCard(
-                      icon: Icons.bookmark,
-                      title: 'Dipinjam',
-                      value: '${activeLoans.length}',
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: StatisticCard(
-                      icon: Icons.assignment_return,
-                      title: 'Kembali',
-                      value:
-                          '${loans.where((loan) => loan.returnedAt != null).length}',
-                    ),
-                  ),
-                ],
-              ),
-            ],
-
-            if (isAdmin && onManageUsers != null) ...[
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: onManageUsers,
-                  icon: const Icon(Icons.manage_accounts_outlined),
-                  label: const Text('Kelola Akun Pengguna'),
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 26),
-
-            // BUKU SEDANG DIPINJAM
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Buku Sedang Dipinjam',
-                    style: TextStyle(
-                      fontSize: 16,
-                      height: 1.2,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => onSelectTab(loansTabIndex),
-                  child: const Text('Lihat Semua'),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 8),
-
-            if (activeLoans.isEmpty)
-              const Text(
-                'Tidak ada buku yang sedang dipinjam saat ini.',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.25,
-                  color: Color(0xFF667085),
-                ),
-              )
-            else
-              ...activeLoans
-                  .take(3)
-                  .expand(
-                    (loan) => [
-                      BorrowedBookCard(
-                        title: loan.bookTitle,
-                        borrower: loan.memberName,
-                        dueDate: _formatDashboardDate(loan.dueAt),
-                        status: _isOverdueOn(loan.dueAt, today)
-                            ? 'Terlambat'
-                            : 'Dipinjam',
+                  const SizedBox(height: 9),
+                  if (availableTitles.isEmpty)
+                    const _DashboardEmptyState(
+                      icon: Icons.search_off_rounded,
+                      message: 'Belum ada buku yang tersedia saat ini.',
+                    )
+                  else
+                    ...availableTitles.map(
+                      (book) => _RecommendationBookCard(
+                        book: book,
+                        available:
+                            availableBookCopies?.call(book) ?? book.copies,
+                        onTap: () => onSelectTab(1),
                       ),
-                      const SizedBox(height: 9),
-                    ],
+                    ),
+                  const SizedBox(height: 16),
+                  const _DashboardSectionTitle(title: 'Aktivitas Terbaru'),
+                  const SizedBox(height: 9),
+                  if (recentActivity.isEmpty)
+                    const _DashboardEmptyState(
+                      icon: Icons.history_rounded,
+                      message: 'Riwayat pengembalian akan muncul di sini.',
+                    )
+                  else
+                    ...recentActivity
+                        .take(3)
+                        .map(
+                          (loan) => _LoanActivityCard(
+                            loan: loan,
+                            showBorrower: false,
+                          ),
+                        ),
+                ],
+                if (isAdmin) ...[
+                  const SizedBox(height: 18),
+                  const _DashboardSectionTitle(
+                    title: 'Aktivitas Transaksi Terbaru',
                   ),
+                  const SizedBox(height: 9),
+                  if (recentActivity.isEmpty)
+                    const _DashboardEmptyState(
+                      icon: Icons.history_rounded,
+                      message: 'Aktivitas transaksi akan muncul di sini.',
+                    )
+                  else
+                    ...recentActivity
+                        .take(3)
+                        .map((loan) => _LoanActivityCard(loan: loan)),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashboardSectionTitle extends StatelessWidget {
+  const _DashboardSectionTitle({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    title,
+    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+  );
+}
+
+class _DashboardActionCard extends StatelessWidget {
+  const _DashboardActionCard({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 15),
+        child: Row(
+          children: [
+            Icon(icon, size: 21, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right_rounded, size: 19),
           ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _DashboardEmptyState extends StatelessWidget {
+  const _DashboardEmptyState({required this.icon, required this.message});
+
+  final IconData icon;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 16),
+      child: Row(
+        children: [
+          Icon(icon, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(color: Color(0xFF667085), fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _RecommendationBookCard extends StatelessWidget {
+  const _RecommendationBookCard({
+    required this.book,
+    required this.available,
+    required this.onTap,
+  });
+
+  final Book book;
+  final int available;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: 8),
+    child: Padding(
+      padding: const EdgeInsets.all(13),
+      child: Row(
+        children: [
+          CircleAvatar(
+            backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+            foregroundColor: Theme.of(context).colorScheme.primary,
+            child: const Icon(Icons.menu_book_rounded),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  book.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '${book.author} · Tersedia $available',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF667085),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Lihat buku',
+            onPressed: onTap,
+            icon: const Icon(Icons.arrow_forward_rounded),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _LoanActivityCard extends StatelessWidget {
+  const _LoanActivityCard({required this.loan, this.showBorrower = true});
+
+  final Loan loan;
+  final bool showBorrower;
+
+  @override
+  Widget build(BuildContext context) {
+    final returned = loan.returnedAt != null;
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+        leading: CircleAvatar(
+          backgroundColor: colorScheme.primaryContainer,
+          foregroundColor: colorScheme.primary,
+          child: Icon(
+            returned ? Icons.assignment_return_outlined : Icons.book_outlined,
+            size: 20,
+          ),
+        ),
+        title: Text(
+          loan.bookTitle,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          '${showBorrower ? '${loan.memberName} · ' : ''}'
+          '${returned ? 'Dikembalikan ${_formatDashboardDate(loan.returnedAt!)}' : 'Dipinjam ${_formatDashboardDate(loan.borrowedAt)}'}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Icon(
+          returned ? Icons.check_circle_outline : Icons.schedule_rounded,
+          color: returned ? const Color(0xFF27845A) : colorScheme.primary,
+          size: 20,
         ),
       ),
     );
@@ -1828,28 +2273,44 @@ class StatisticCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 25, color: const Color(0xFF3157D5)),
-
-          const SizedBox(height: 12),
-
-          Text(
-            value,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-          ),
-
-          const SizedBox(height: 3),
-
-          Text(title, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-        ],
+    final primary = Theme.of(context).colorScheme.primary;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, size: 19, color: primary),
+            ),
+            const SizedBox(height: 13),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 22,
+                height: 1.1,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.2,
+                color: Color(0xFF667085),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2048,13 +2509,14 @@ String _formatDashboardDate(DateTime date) {
 // BOOKS PAGE
 // =====================================================
 
-class BooksPage extends StatelessWidget {
+class BooksPage extends StatefulWidget {
   const BooksPage({
     super.key,
     required this.session,
     required this.books,
     required this.availableCopies,
     required this.searchQuery,
+    this.onSearchChanged,
     this.onBorrow,
     this.isSavingTransaction = false,
     this.onAdd,
@@ -2066,6 +2528,7 @@ class BooksPage extends StatelessWidget {
   final List<Book> books;
   final int Function(Book) availableCopies;
   final String searchQuery;
+  final ValueChanged<String>? onSearchChanged;
   final ValueChanged<Book>? onBorrow;
   final bool isSavingTransaction;
   final VoidCallback? onAdd;
@@ -2073,7 +2536,42 @@ class BooksPage extends StatelessWidget {
   final ValueChanged<Book>? onDelete;
 
   @override
+  State<BooksPage> createState() => _BooksPageState();
+}
+
+class _BooksPageState extends State<BooksPage> {
+  late final TextEditingController _searchController = TextEditingController(
+    text: widget.searchQuery,
+  );
+
+  @override
+  void didUpdateWidget(covariant BooksPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.searchQuery != _searchController.text) {
+      _searchController.value = TextEditingValue(
+        text: widget.searchQuery,
+        selection: TextSelection.collapsed(offset: widget.searchQuery.length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final session = widget.session;
+    final books = widget.books;
+    final availableCopies = widget.availableCopies;
+    final searchQuery = widget.searchQuery;
+    final onBorrow = widget.onBorrow;
+    final isSavingTransaction = widget.isSavingTransaction;
+    final onAdd = widget.onAdd;
+    final onEdit = widget.onEdit;
+    final onDelete = widget.onDelete;
     final query = searchQuery.trim().toLowerCase();
     final filteredBooks = books.where((book) {
       return query.isEmpty ||
@@ -2082,167 +2580,197 @@ class BooksPage extends StatelessWidget {
           book.category.toLowerCase().contains(query);
     }).toList();
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Data Buku',
-          style: TextStyle(fontSize: 21, fontWeight: FontWeight.w600),
-        ),
-      ),
-      body: filteredBooks.isEmpty
-          ? const Center(child: Text('Buku tidak ditemukan.'))
-          : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-              itemCount: filteredBooks.length,
-              itemBuilder: (context, index) {
-                final book = filteredBooks[index];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 9),
-                  elevation: 1,
-                  shadowColor: const Color(0x1417233D),
-                  color: Theme.of(context).colorScheme.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: Color(0xFFE8EDF5)),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(11, 10, 11, 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => _showBookDetails(
-                            context,
-                            book,
-                            availableCopies(book),
+      appBar: AppBar(title: const Text('Data Buku')),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+        child: Column(
+          children: [
+            TextField(
+              controller: _searchController,
+              onChanged: widget.onSearchChanged,
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                hintText: 'Cari judul, pengarang, atau kategori',
+                prefixIcon: Icon(Icons.search_rounded),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: filteredBooks.isEmpty
+                  ? Center(
+                      child: _DashboardEmptyState(
+                        icon: Icons.search_off_rounded,
+                        message: query.isEmpty
+                            ? 'Belum ada data buku.'
+                            : 'Buku tidak ditemukan.',
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      itemCount: filteredBooks.length,
+                      itemBuilder: (context, index) {
+                        final book = filteredBooks[index];
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 9),
+                          elevation: 1,
+                          shadowColor: const Color(0x1417233D),
+                          color: Theme.of(context).colorScheme.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: const BorderSide(color: Color(0xFFE8EDF5)),
                           ),
                           child: Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            padding: const EdgeInsets.fromLTRB(11, 10, 11, 10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                CircleAvatar(
-                                  radius: 19,
-                                  backgroundColor: Theme.of(context)
-                                      .colorScheme
-                                      .primaryContainer,
-                                  child: Icon(
-                                    Icons.menu_book_rounded,
-                                    size: 21,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () => _showBookDetails(
+                                    context,
+                                    book,
+                                    availableCopies(book),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
                                   child: Padding(
-                                    padding: const EdgeInsets.only(top: 1),
-                                    child: Column(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: Row(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          book.title,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 15,
-                                            height: 1.2,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          book.author,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 12.5,
-                                            height: 1.25,
-                                            color: Color(0xFF647087),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          book.category,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            height: 1.25,
+                                        CircleAvatar(
+                                          radius: 19,
+                                          backgroundColor: Theme.of(context)
+                                              .colorScheme
+                                              .primaryContainer,
+                                          child: Icon(
+                                            Icons.menu_book_rounded,
+                                            size: 21,
                                             color: Theme.of(context)
                                                 .colorScheme
                                                 .primary,
-                                            fontWeight: FontWeight.w500,
                                           ),
                                         ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          'Tersedia ${availableCopies(book)} dari ${book.copies}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            height: 1.25,
-                                            color: Color(0xFF667085),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 1,
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  book.title,
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 15,
+                                                    height: 1.2,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  book.author,
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    height: 1.25,
+                                                    color: Color(0xFF647087),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 3),
+                                                Text(
+                                                  book.category,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    height: 1.25,
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .primary,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 3),
+                                                Text(
+                                                  'Tersedia ${availableCopies(book)} dari ${book.copies}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    height: 1.25,
+                                                    color: Color(0xFF667085),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
+                                        if (session.role == UserRole.admin)
+                                          PopupMenuButton<String>(
+                                            padding: EdgeInsets.zero,
+                                            tooltip: 'Tindakan buku',
+                                            onSelected: (action) {
+                                              if (action == 'edit') {
+                                                onEdit?.call(book);
+                                              }
+                                              if (action == 'delete') {
+                                                onDelete?.call(book);
+                                              }
+                                            },
+                                            itemBuilder: (context) => const [
+                                              PopupMenuItem(
+                                                value: 'edit',
+                                                child: Text('Edit'),
+                                              ),
+                                              PopupMenuItem(
+                                                value: 'delete',
+                                                child: Text('Hapus'),
+                                              ),
+                                            ],
+                                          ),
                                       ],
                                     ),
                                   ),
                                 ),
-                                if (session.role == UserRole.admin)
-                                  PopupMenuButton<String>(
-                                    padding: EdgeInsets.zero,
-                                    tooltip: 'Tindakan buku',
-                                    onSelected: (action) {
-                                      if (action == 'edit') {
-                                        onEdit?.call(book);
-                                      }
-                                      if (action == 'delete') {
-                                        onDelete?.call(book);
-                                      }
-                                    },
-                                    itemBuilder: (context) => const [
-                                      PopupMenuItem(
-                                        value: 'edit',
-                                        child: Text('Edit'),
+                                if (onBorrow != null)
+                                  FilledButton.icon(
+                                    onPressed: isSavingTransaction
+                                        ? null
+                                        : () => onBorrow(book),
+                                    icon: const Icon(
+                                      Icons.bookmark_add_outlined,
+                                    ),
+                                    label: Text(
+                                      isSavingTransaction
+                                          ? 'Memproses peminjaman...'
+                                          : 'Pinjam Buku',
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size.fromHeight(44),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
                                       ),
-                                      PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text('Hapus'),
-                                      ),
-                                    ],
+                                    ),
                                   ),
                               ],
                             ),
                           ),
-                        ),
-                        if (onBorrow != null)
-                          FilledButton.icon(
-                            onPressed: isSavingTransaction
-                                ? null
-                                : () => onBorrow!(book),
-                            icon: const Icon(Icons.bookmark_add_outlined),
-                            label: Text(
-                              isSavingTransaction
-                                  ? 'Memproses peminjaman...'
-                                  : 'Pinjam Buku',
-                            ),
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(44),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                          ),
-                      ],
+                        );
+                      },
                     ),
-                  ),
-                );
-              },
             ),
+          ],
+        ),
+      ),
       bottomNavigationBar: session.role == UserRole.admin
           ? SafeArea(
               top: false,
@@ -2297,7 +2825,7 @@ class BooksPage extends StatelessWidget {
 // MEMBERS PAGE
 // =====================================================
 
-class MembersPage extends StatelessWidget {
+class MembersPage extends StatefulWidget {
   const MembersPage({
     super.key,
     required this.session,
@@ -2314,122 +2842,168 @@ class MembersPage extends StatelessWidget {
   final ValueChanged<Member> onDelete;
 
   @override
+  State<MembersPage> createState() => _MembersPageState();
+}
+
+class _MembersPageState extends State<MembersPage> {
+  String _query = '';
+
+  @override
   Widget build(BuildContext context) {
-    if (session.role != UserRole.admin) return const AccessDeniedPage();
+    if (widget.session.role != UserRole.admin) {
+      return const AccessDeniedPage();
+    }
+    final normalizedQuery = _query.trim().toLowerCase();
+    final members = widget.members.where((member) {
+      return normalizedQuery.isEmpty ||
+          member.name.toLowerCase().contains(normalizedQuery) ||
+          member.email.toLowerCase().contains(normalizedQuery) ||
+          member.phone.toLowerCase().contains(normalizedQuery) ||
+          member.id.toString().contains(normalizedQuery);
+    }).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Data Anggota')),
-      body: members.isEmpty
-          ? const Center(child: Text('Belum ada anggota.'))
-          : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 100),
-              itemCount: members.length,
-              itemBuilder: (context, index) {
-                final member = members[index];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 9),
-                  elevation: 1,
-                  shadowColor: const Color(0x1417233D),
-                  color: Theme.of(context).colorScheme.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: Color(0xFFE8EDF5)),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(11, 10, 5, 10),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CircleAvatar(
-                          radius: 19,
-                          backgroundColor: Theme.of(context)
-                              .colorScheme
-                              .primaryContainer,
-                          child: Icon(
-                            Icons.person_rounded,
-                            size: 21,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 1),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  member.name,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    height: 1.2,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'ID Anggota: ${member.id}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    height: 1.25,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  member.phone,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    height: 1.25,
-                                    color: Color(0xFF647087),
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  member.email,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    height: 1.25,
-                                    color: Color(0xFF647087),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        PopupMenuButton<String>(
-                          padding: EdgeInsets.zero,
-                          tooltip: 'Tindakan anggota',
-                          onSelected: (action) {
-                            if (action == 'edit') onEdit(member);
-                            if (action == 'delete') onDelete(member);
-                          },
-                          itemBuilder: (context) => const [
-                            PopupMenuItem(value: 'edit', child: Text('Edit')),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Text('Hapus'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: TextField(
+              onChanged: (value) => setState(() => _query = value),
+              decoration: const InputDecoration(
+                hintText: 'Cari nama, email, telepon, atau ID',
+                prefixIcon: Icon(Icons.search_rounded),
+              ),
             ),
+          ),
+          Expanded(
+            child: members.isEmpty
+                ? Center(
+                    child: _DashboardEmptyState(
+                      icon: Icons.people_outline_rounded,
+                      message: normalizedQuery.isEmpty
+                          ? 'Belum ada anggota.'
+                          : 'Anggota tidak ditemukan.',
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                    itemCount: members.length,
+                    itemBuilder: (context, index) {
+                      final member = members[index];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 9),
+                        elevation: 1,
+                        shadowColor: const Color(0x1417233D),
+                        color: Theme.of(context).colorScheme.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: const BorderSide(color: Color(0xFFE8EDF5)),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(11, 10, 5, 10),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              CircleAvatar(
+                                radius: 19,
+                                backgroundColor: Theme.of(context)
+                                    .colorScheme
+                                    .primaryContainer,
+                                child: Icon(
+                                  Icons.person_rounded,
+                                  size: 21,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 1),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        member.name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          height: 1.2,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'ID Anggota: ${member.id}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          height: 1.25,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        member.phone,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          height: 1.25,
+                                          color: Color(0xFF647087),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        member.email,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          height: 1.25,
+                                          color: Color(0xFF647087),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              PopupMenuButton<String>(
+                                padding: EdgeInsets.zero,
+                                tooltip: 'Tindakan anggota',
+                                onSelected: (action) {
+                                  if (action == 'edit') widget.onEdit(member);
+                                  if (action == 'delete') {
+                                    widget.onDelete(member);
+                                  }
+                                },
+                                itemBuilder: (context) => const [
+                                  PopupMenuItem(
+                                    value: 'edit',
+                                    child: Text('Edit'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text('Hapus'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: onAdd,
+        onPressed: widget.onAdd,
         icon: const Icon(Icons.person_add),
         label: const Text('Tambah Anggota'),
       ),
@@ -2618,7 +3192,9 @@ class LoansPage extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         height: 1.25,
-                        color: primaryColor,
+                        color: isReturned
+                            ? const Color(0xFF27845A)
+                            : primaryColor,
                         fontWeight: FontWeight.w500,
                       ),
                     ),

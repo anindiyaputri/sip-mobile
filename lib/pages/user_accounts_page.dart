@@ -25,6 +25,7 @@ class _UserAccountsPageState extends State<UserAccountsPage> {
   List<UserAccount> _accounts = [];
   bool _isLoading = true;
   bool _isSaving = false;
+  String _query = '';
 
   @override
   void initState() {
@@ -133,49 +134,90 @@ class _UserAccountsPageState extends State<UserAccountsPage> {
     if (widget.session.role != UserRole.admin) {
       return const AccessDeniedPage();
     }
+    final normalizedQuery = _query.trim().toLowerCase();
+    final accounts = _accounts
+        .where(
+          (account) =>
+              account.login.toLowerCase().contains(normalizedQuery) ||
+              account.role.label.toLowerCase().contains(normalizedQuery),
+        )
+        .toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Data User')),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : _accounts.isEmpty
-          ? const Center(child: Text('Belum ada akun pengguna.'))
-          : ListView(
-              padding: const EdgeInsets.all(16),
+          : Column(
               children: [
-                const Text(
-                  'Akun disimpan secara lokal pada perangkat ini.',
-                  style: TextStyle(color: Color(0xFF667085)),
-                ),
-                const SizedBox(height: 12),
-                for (final account in _accounts)
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.account_circle_outlined),
-                      title: Text(account.login),
-                      subtitle: Text(
-                        '${account.role.label}'
-                        '${account.memberId == null ? '' : ' • ID Anggota ${account.memberId}'}',
-                      ),
-                      trailing: PopupMenuButton<String>(
-                        enabled: !_isSaving,
-                        tooltip: 'Tindakan akun',
-                        onSelected: (action) {
-                          if (action == 'edit') _editAccount(account);
-                          if (action == 'delete') _deleteAccount(account);
-                        },
-                        itemBuilder: (context) => const [
-                          PopupMenuItem(
-                            value: 'edit',
-                            child: Text('Ubah akses'),
-                          ),
-                          PopupMenuItem(
-                            value: 'delete',
-                            child: Text('Hapus akun'),
-                          ),
-                        ],
-                      ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                  child: TextField(
+                    onChanged: (value) => setState(() => _query = value),
+                    decoration: const InputDecoration(
+                      hintText: 'Cari akun atau peran',
+                      prefixIcon: Icon(Icons.search_rounded),
                     ),
                   ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Akun disimpan secara lokal pada perangkat ini.',
+                      style: TextStyle(color: Color(0xFF667085), fontSize: 13),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: accounts.isEmpty
+                      ? Center(
+                          child: Text(
+                            normalizedQuery.isEmpty
+                                ? 'Belum ada akun pengguna.'
+                                : 'Akun tidak ditemukan.',
+                          ),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+                          children: [
+                            for (final account in accounts)
+                              Card(
+                                child: ListTile(
+                                  leading: const Icon(
+                                    Icons.account_circle_outlined,
+                                  ),
+                                  title: Text(account.login),
+                                  subtitle: Text(
+                                    '${account.role.label}'
+                                    '${account.memberId == null ? '' : ' • ID Anggota ${account.memberId}'}',
+                                  ),
+                                  trailing: PopupMenuButton<String>(
+                                    enabled: !_isSaving,
+                                    tooltip: 'Tindakan akun',
+                                    onSelected: (action) {
+                                      if (action == 'edit') {
+                                        _editAccount(account);
+                                      }
+                                      if (action == 'delete') {
+                                        _deleteAccount(account);
+                                      }
+                                    },
+                                    itemBuilder: (context) => const [
+                                      PopupMenuItem(
+                                        value: 'edit',
+                                        child: Text('Ubah akses'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'delete',
+                                        child: Text('Hapus akun'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
               ],
             ),
       floatingActionButton: FloatingActionButton.extended(
