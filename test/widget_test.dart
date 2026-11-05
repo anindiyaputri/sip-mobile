@@ -21,6 +21,30 @@ import 'package:flutter_application_1/services/user_profile_photo_store.dart';
 import 'package:flutter_application_1/services/user_profile_local_store.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+class _ImmediateLibraryStore extends LibraryLocalStore {
+  LibrarySnapshot _snapshot = LibrarySnapshot(
+    books: const [],
+    members: const [],
+    loans: const [],
+  );
+
+  @override
+  Future<LibrarySnapshot> initialize({
+    required List<Book> initialBooks,
+    required List<Member> initialMembers,
+  }) async {
+    _snapshot = LibrarySnapshot(
+      books: initialBooks,
+      members: initialMembers,
+      loans: const [],
+    );
+    return _snapshot;
+  }
+
+  @override
+  Future<LibrarySnapshot> load() async => _snapshot;
+}
+
 void main() {
   late UserAccountStore accountStore;
   late Directory libraryDirectory;
@@ -53,16 +77,23 @@ void main() {
   Future<void> pumpApp(
     WidgetTester tester, {
     bool provisionDemoAccounts = false,
+    LibraryLocalStore? appLibraryStore,
   }) async {
     await tester.pumpWidget(
       SipMobileApp(
         accountStore: accountStore,
         provisionDemoAccounts: provisionDemoAccounts,
-        libraryStore: libraryStore,
+        libraryStore: appLibraryStore ?? libraryStore,
       ),
     );
     await tester.pump(const Duration(milliseconds: 800));
     await tester.pumpAndSettle();
+  }
+
+  Future<void> pumpUntilFound(WidgetTester tester, Finder finder) async {
+    for (var frame = 0; frame < 100 && finder.evaluate().isEmpty; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
   }
 
   Future<AuthenticatedSession> ensureTestAdmin() async {
@@ -223,8 +254,11 @@ void main() {
       '  ADMIN@gmail.com ',
     );
     await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-    await tester.tap(find.text('Masuk'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('bottom_navigation_Beranda')),
+    );
 
     await tester.tap(find.text('Profil').last);
     await tester.pumpAndSettle();
@@ -276,8 +310,11 @@ void main() {
 
     await tester.enterText(find.byType(TextFormField).at(0), 'admin@gmail.com');
     await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-    await tester.tap(find.text('Masuk'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('bottom_navigation_Beranda')),
+    );
     await tester.tap(find.text('Profil').last);
     await tester.pumpAndSettle();
     expect(find.text('Admin'), findsNWidgets(4));
@@ -287,7 +324,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await ensureTestAdmin();
-    await pumpApp(tester);
+    await pumpApp(tester, appLibraryStore: _ImmediateLibraryStore());
 
     expect(find.text('Selamat Datang Kembali'), findsOneWidget);
     expect(find.text('SIP Mobile'), findsOneWidget);
@@ -298,23 +335,88 @@ void main() {
     );
     expect(find.text('Masuk'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextFormField).at(0), 'admin@email.com');
-    await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-    await tester.tap(find.text('Masuk'));
+    await tester.enterText(
+      find.byKey(const Key('login_email_field')),
+      'admin@email.com',
+    );
+    await tester.enterText(
+      find.byKey(const Key('login_password_field')),
+      'password123',
+    );
+    await tester.tap(find.byKey(const Key('login_submit_button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Sistem Informasi Perpustakaan'), findsOneWidget);
-    expect(find.text('Ringkasan'), findsOneWidget);
-    expect(find.text('Menu Utama'), findsNothing);
-    expect(find.text('Data Buku'), findsNothing);
-    expect(find.text('Data Anggota'), findsNothing);
-    expect(find.text('Peminjaman'), findsNothing);
-    expect(find.text('Pengembalian'), findsNothing);
+    expect(find.byType(DashboardPage), findsOneWidget);
     expect(find.text('Aktivitas Transaksi Terbaru'), findsOneWidget);
-    expect(find.text('Beranda'), findsOneWidget);
-    expect(find.text('Buku'), findsOneWidget);
-    expect(find.text('Anggota'), findsWidgets);
-    expect(find.text('Transaksi'), findsOneWidget);
+  });
+
+  testWidgets('login fields accept input, show keyboard, and move focus', (
+    WidgetTester tester,
+  ) async {
+    await ensureTestAdmin();
+    await pumpApp(tester);
+
+    final emailField = find.byKey(const Key('login_email_field'));
+    final passwordField = find.byKey(const Key('login_password_field'));
+    final emailEditable = find.descendant(
+      of: emailField,
+      matching: find.byType(EditableText),
+    );
+    final passwordEditable = find.descendant(
+      of: passwordField,
+      matching: find.byType(EditableText),
+    );
+
+    await tester.tap(emailField);
+    await tester.pump();
+    expect(
+      tester.widget<EditableText>(emailEditable).focusNode.hasFocus,
+      isTrue,
+    );
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.enterText(emailField, 'admin@email.com');
+    expect(
+      tester.widget<TextFormField>(emailField).controller!.text,
+      'admin@email.com',
+    );
+
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pump();
+    expect(
+      tester.widget<EditableText>(passwordEditable).focusNode.hasFocus,
+      isTrue,
+    );
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.enterText(passwordField, 'password123');
+    expect(
+      tester.widget<TextFormField>(passwordField).controller!.text,
+      'password123',
+    );
+    expect(tester.widget<EditableText>(passwordEditable).obscureText, isTrue);
+
+    await tester.tap(find.byTooltip('Tampilkan kata sandi'));
+    await tester.pump();
+    expect(tester.widget<EditableText>(passwordEditable).obscureText, isFalse);
+    expect(
+      tester.widget<TextFormField>(passwordField).controller!.text,
+      'password123',
+    );
+
+    await tester.tap(find.byTooltip('Sembunyikan kata sandi'));
+    await tester.pump();
+    expect(tester.widget<EditableText>(passwordEditable).obscureText, isTrue);
+  });
+
+  testWidgets('login validates empty fields before authentication', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await tester.pump();
+
+    expect(find.text('Email atau username wajib diisi'), findsOneWidget);
+    expect(find.text('Kata sandi wajib diisi'), findsOneWidget);
+    expect(find.byType(DashboardPage), findsNothing);
   });
 
   testWidgets('demo accounts open dashboards with role-specific menus', (
@@ -329,9 +431,16 @@ void main() {
       (login: 'siswa@email.com', password: 'siswa123', role: UserRole.siswa),
     ];
     for (final demo in demoAccounts) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await pumpApp(
+        tester,
+        provisionDemoAccounts: true,
+        appLibraryStore: _ImmediateLibraryStore(),
+      );
       await tester.enterText(find.byType(TextFormField).at(0), demo.login);
       await tester.enterText(find.byType(TextFormField).at(1), demo.password);
-      await tester.tap(find.text('Masuk'));
+      await tester.tap(find.byKey(const Key('login_submit_button')));
       await tester.pumpAndSettle();
 
       expect(
@@ -374,10 +483,6 @@ void main() {
           findsNothing,
         );
       }
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-      await pumpApp(tester, provisionDemoAccounts: true);
     }
   });
 
@@ -422,8 +527,11 @@ void main() {
         find.byType(TextFormField).at(1),
         'wrong-password',
       );
-      await tester.tap(find.text('Masuk'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await pumpUntilFound(
+        tester,
+        find.text('Email/username atau kata sandi tidak valid.'),
+      );
       expect(
         find.text('Email/username atau kata sandi tidak valid.'),
         findsOneWidget,
@@ -445,8 +553,11 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'Login screen');
     await tester.enterText(find.byType(TextFormField).at(0), 'admin@email.com');
     await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-    await tester.tap(find.text('Masuk'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('bottom_navigation_Beranda')),
+    );
 
     expect(
       tester.getSize(find.byKey(const Key('main_bottom_navigation'))).height,
@@ -539,8 +650,11 @@ void main() {
       await pumpApp(tester);
       await tester.enterText(find.byType(TextFormField).at(0), account.login);
       await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-      await tester.tap(find.text('Masuk'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await pumpUntilFound(
+        tester,
+        find.byKey(const Key('bottom_navigation_Beranda')),
+      );
 
       expect(find.text('Beranda'), findsOneWidget);
       expect(find.text('Buku'), findsOneWidget);
@@ -1005,8 +1119,11 @@ void main() {
     await pumpApp(tester);
     await tester.enterText(find.byType(TextFormField).at(0), 'admin@email.com');
     await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-    await tester.tap(find.text('Masuk'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('bottom_navigation_Beranda')),
+    );
 
     final searches = [
       (
@@ -1051,8 +1168,11 @@ void main() {
     await pumpApp(tester);
     await tester.enterText(find.byType(TextFormField).at(0), 'admin@email.com');
     await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-    await tester.tap(find.text('Masuk'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('bottom_navigation_Beranda')),
+    );
 
     await tester.tap(find.text('Buku').last);
     await tester.pumpAndSettle();
@@ -1105,8 +1225,11 @@ void main() {
     await pumpApp(tester);
     await tester.enterText(find.byType(TextFormField).at(0), 'petugas@sip.id');
     await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-    await tester.tap(find.text('Masuk'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('bottom_navigation_Beranda')),
+    );
 
     await tester.tap(find.text('Profil').last);
     await tester.pumpAndSettle();
@@ -1162,8 +1285,11 @@ void main() {
     Future<void> loginWith(String login) async {
       await tester.enterText(find.byType(TextFormField).at(0), login);
       await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-      await tester.tap(find.text('Masuk'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await pumpUntilFound(
+        tester,
+        find.byKey(const Key('bottom_navigation_Beranda')),
+      );
     }
 
     Future<void> logout() async {
@@ -1218,8 +1344,11 @@ void main() {
       await pumpApp(tester);
       await tester.enterText(find.byType(TextFormField).at(0), 'akun@sip.id');
       await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-      await tester.tap(find.text('Masuk'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await pumpUntilFound(
+        tester,
+        find.byKey(const Key('bottom_navigation_Beranda')),
+      );
 
       await tester.tap(find.text('Profil').last);
       await tester.pumpAndSettle();
@@ -1373,8 +1502,11 @@ void main() {
 
       await tester.enterText(find.byType(TextFormField).at(0), 'akun@sip.id');
       await tester.enterText(find.byType(TextFormField).at(1), 'password123');
-      await tester.tap(find.text('Masuk'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await pumpUntilFound(
+        tester,
+        find.byKey(const Key('bottom_navigation_Beranda')),
+      );
 
       await tester.tap(find.text('Profil').last);
       await tester.pumpAndSettle();

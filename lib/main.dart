@@ -253,6 +253,8 @@ class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _emailFocusNode = FocusNode();
+  final _passwordFocusNode = FocusNode();
   late final _accountStore = widget.accountStore;
   final _profileStore = UserProfileLocalStore();
   bool _obscurePassword = true;
@@ -284,13 +286,16 @@ class _LoginPageState extends State<LoginPage> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _emailFocusNode.dispose();
+    _passwordFocusNode.dispose();
     super.dispose();
   }
 
   Future<void> _signIn() async {
-    if (_isSigningIn || !_formKey.currentState!.validate()) return;
+    if (_isSigningIn || _formKey.currentState?.validate() != true) return;
 
     final login = _emailController.text.trim();
+    FocusScope.of(context).unfocus();
     setState(() => _isSigningIn = true);
     try {
       final session = await _accountStore.authenticate(
@@ -468,9 +473,17 @@ class _LoginPageState extends State<LoginPage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           TextFormField(
+                            key: const Key('login_email_field'),
                             controller: _emailController,
-                            keyboardType: TextInputType.text,
+                            focusNode: _emailFocusNode,
+                            enabled: !_isSigningIn,
+                            keyboardType: TextInputType.emailAddress,
+                            textCapitalization: TextCapitalization.none,
+                            autocorrect: false,
+                            enableSuggestions: false,
                             textInputAction: TextInputAction.next,
+                            onFieldSubmitted: (_) =>
+                                _passwordFocusNode.requestFocus(),
                             decoration: _loginInputDecoration(
                               label: 'Email / username',
                               hint: 'nama@email.com',
@@ -485,7 +498,12 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                           SizedBox(height: isKeyboardVisible ? 12 : 18),
                           TextFormField(
+                            key: const Key('login_password_field'),
                             controller: _passwordController,
+                            focusNode: _passwordFocusNode,
+                            enabled: !_isSigningIn,
+                            autocorrect: false,
+                            enableSuggestions: false,
                             obscureText: _obscurePassword,
                             textInputAction: TextInputAction.done,
                             onFieldSubmitted: (_) => _signIn(),
@@ -515,6 +533,7 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                           SizedBox(height: isKeyboardVisible ? 16 : 24),
                           FilledButton(
+                            key: const Key('login_submit_button'),
                             onPressed: _isSigningIn ? null : _signIn,
                             style: FilledButton.styleFrom(
                               backgroundColor: const Color(0xFF3157D5),
