@@ -7,6 +7,7 @@ import '../models/loan_report.dart';
 import 'access_denied_page.dart';
 import '../services/loan_report_pdf_service.dart';
 import '../services/user_account_store.dart';
+import '../utils/error_helper.dart';
 
 class LoanReportsPage extends StatefulWidget {
   const LoanReportsPage({
@@ -160,7 +161,11 @@ class _LoanReportsPageState extends State<LoanReportsPage> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(content: Text('PDF gagal dibuat atau dibuka: $error')),
+          SnackBar(
+            content: Text(
+              'PDF gagal dibuat atau dibuka: ${friendlyErrorMessage(error)}',
+            ),
+          ),
         );
     } finally {
       if (mounted) setState(() => _isExporting = false);
@@ -187,7 +192,7 @@ class _LoanReportsPageState extends State<LoanReportsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.session.role != UserRole.admin) {
+    if (widget.session.role != UserRole.petugas) {
       return const AccessDeniedPage();
     }
     final report = _buildReport();

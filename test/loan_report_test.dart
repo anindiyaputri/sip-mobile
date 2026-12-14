@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_application_1/services/library_local_store.dart';
 import 'package:flutter_application_1/services/loan_report_pdf_service.dart';
 import 'package:flutter_application_1/services/user_account_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _InMemoryLibraryStore extends LibraryLocalStore {
   _InMemoryLibraryStore()
@@ -31,14 +33,47 @@ class _InMemoryLibraryStore extends LibraryLocalStore {
 }
 
 void main() {
-  Future<AuthenticatedSession> createAdminSession() async {
+  late Directory tempDir;
+  final List<UserAccountStore> storesToClose = [];
+
+  setUpAll(() {
+    sqfliteFfiInit();
+  });
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('sip-loan-report-test-');
+  });
+
+  tearDown(() async {
+    for (final s in storesToClose) {
+      await s.close();
+    }
+    storesToClose.clear();
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  UserAccountStore createAccountStore() {
+    final s = UserAccountStore(
+      useIsolates: false,
+      pbkdf2Iterations: 100,
+      databasePath: '${tempDir.path}${Platform.pathSeparator}report.db',
+      factory: databaseFactoryFfi,
+    );
+    storesToClose.add(s);
+    return s;
+  }
+
+  Future<AuthenticatedSession> createPetugasSession(
+    UserAccountStore accounts,
+  ) async {
     SharedPreferences.setMockInitialValues({});
-    final accounts = const UserAccountStore(useIsolates: false);
-    final admin = await accounts.createInitialAdmin(
-      login: 'admin@email.com',
+    final petugas = await accounts.createInitialPetugas(
+      login: 'petugas@email.com',
       password: 'password123',
     );
-    return accounts.authenticate(admin.login, 'password123');
+    return accounts.authenticate(petugas.login, 'password123');
   }
 
   final loans = [
@@ -173,7 +208,8 @@ void main() {
   });
 
   test('PDF is generated for populated and empty reports', () async {
-    final adminSession = await createAdminSession();
+    final accounts = createAccountStore();
+    final petugasSession = await createPetugasSession(accounts);
     final service = LoanReportPdfService();
     final populated = await service.createPdf(
       LoanReportSnapshot(
@@ -183,7 +219,7 @@ void main() {
         status: LoanReportStatus.all,
         asOf: DateTime(2025, 2, 19),
       ),
-      session: adminSession,
+      session: petugasSession,
     );
     final empty = await service.createPdf(
       LoanReportSnapshot(
@@ -193,7 +229,7 @@ void main() {
         status: LoanReportStatus.all,
         asOf: DateTime(2025, 3, 4),
       ),
-      session: adminSession,
+      session: petugasSession,
     );
 
     expect(utf8.decode(populated.take(5).toList()), '%PDF-');
@@ -203,7 +239,8 @@ void main() {
   });
 
   test('PDF generation handles a multi-page transaction table', () async {
-    final adminSession = await createAdminSession();
+    final accounts = createAccountStore();
+    final petugasSession = await createPetugasSession(accounts);
     final manyLoans = List.generate(
       80,
       (index) => Loan(
@@ -224,24 +261,18 @@ void main() {
         status: LoanReportStatus.all,
         asOf: DateTime(2025, 3, 10),
       ),
-      session: adminSession,
+      session: petugasSession,
     );
 
     expect(utf8.decode(bytes.take(5).toList()), '%PDF-');
     expect(bytes.length, greaterThan(5000));
   });
 
-  test('only Admin sessions can generate PDF reports', () async {
-    final admin = await createAdminSession();
-    final accounts = const UserAccountStore(useIsolates: false);
-    final teacher = await accounts.createAccount(
-      session: admin,
-      login: 'guru.report',
-      password: 'teacher-pass-123',
-      role: UserRole.guru,
-    );
+  test('only Petugas sessions can generate PDF reports', () async {
+    final accounts = createAccountStore();
+    final petugas = await createPetugasSession(accounts);
     final student = await accounts.createAccount(
-      session: admin,
+      session: petugas,
       login: 'siswa.report',
       password: 'student-pass-123',
       role: UserRole.siswa,
@@ -254,25 +285,26 @@ void main() {
     );
     final service = LoanReportPdfService();
 
-    for (final account in [teacher, student]) {
-      final session = await accounts.authenticate(
-        account.login,
-        account.role == UserRole.guru ? 'teacher-pass-123' : 'student-pass-123',
-      );
-      await expectLater(
-        service.createPdf(report, session: session),
-        throwsStateError,
-      );
-    }
+    final session = await accounts.authenticate(
+      student.login,
+      'student-pass-123',
+    );
+    await expectLater(
+      service.createPdf(report, session: session),
+      throwsStateError,
+    );
   });
 
   testWidgets('reports page switches period and opens its date selector', (
     WidgetTester tester,
   ) async {
-    final adminSession = await createAdminSession();
+    final accounts = createAccountStore();
+    final petugasSession = (await tester.runAsync(
+      () => createPetugasSession(accounts),
+    ))!;
     await tester.pumpWidget(
       MaterialApp(
-        home: LoanReportsPage(session: adminSession, loans: const []),
+        home: LoanReportsPage(session: petugasSession, loans: const []),
       ),
     );
 
@@ -294,17 +326,20 @@ void main() {
     WidgetTester tester,
   ) async {
     final libraryStore = _InMemoryLibraryStore();
-    final adminSession = await createAdminSession();
+    final accounts = createAccountStore();
+    final petugasSession = (await tester.runAsync(
+      () => createPetugasSession(accounts),
+    ))!;
     await tester.pumpWidget(
       MaterialApp(
         home: DashboardPage(
-          session: adminSession,
-          accountStore: const UserAccountStore(useIsolates: false),
+          session: petugasSession,
+          accountStore: accounts,
           libraryStore: libraryStore,
           userProfile: UserProfile(
-            id: adminSession.userId,
-            email: adminSession.login,
-            role: adminSession.role.label,
+            id: petugasSession.userId,
+            email: petugasSession.login,
+            role: petugasSession.role.label,
           ),
         ),
       ),

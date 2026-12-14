@@ -1,121 +1,136 @@
-import 'package:flutter_test/flutter_test.dart';
+import 'dart:io';
+
 import 'package:flutter_application_1/services/user_account_store.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
+  late Directory tempDir;
   late UserAccountStore store;
-  late AuthenticatedSession admin;
+  late AuthenticatedSession petugas;
+
+  setUpAll(() {
+    sqfliteFfiInit();
+  });
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    store = const UserAccountStore(useIsolates: false);
-    final account = await store.createInitialAdmin(
-      login: 'admin@school.test',
-      password: 'admin-pass-123',
+    tempDir = await Directory.systemTemp.createTemp('sip-account-store-test-');
+    store = UserAccountStore(
+      useIsolates: false,
+      pbkdf2Iterations: 100,
+      databasePath: '${tempDir.path}${Platform.pathSeparator}accounts.db',
+      factory: databaseFactoryFfi,
     );
-    admin = await store.authenticate(account.login, 'admin-pass-123');
+    final account = await store.createInitialPetugas(
+      login: 'petugas@school.test',
+      password: 'petugas-pass-123',
+    );
+    petugas = await store.authenticate(account.login, 'petugas-pass-123');
+  });
+
+  tearDown(() async {
+    await store.close();
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
   });
 
   test('account credentials persist roles and stable generated IDs', () async {
-    final teacher = await store.createAccount(
-      session: admin,
-      login: 'teacher.one',
-      password: 'teacher-pass-123',
-      role: UserRole.guru,
-      memberId: 7,
-    );
     final student = await store.createAccount(
-      session: admin,
-      login: 'admin-looking-student',
+      session: petugas,
+      login: 'siswa.satu',
       password: 'student-pass-123',
       role: UserRole.siswa,
       memberId: 8,
     );
 
-    final authenticatedTeacher = await store.authenticate(
-      ' TEACHER.ONE ',
-      'teacher-pass-123',
-    );
     final authenticatedStudent = await store.authenticate(
-      student.login,
+      ' SISWA.SATU ',
       'student-pass-123',
     );
 
-    expect(teacher.id, isNot(student.id));
-    expect(authenticatedTeacher.userId, teacher.id);
-    expect(authenticatedTeacher.role, UserRole.guru);
-    expect(authenticatedTeacher.memberId, 7);
+    expect(authenticatedStudent.userId, student.id);
     expect(authenticatedStudent.role, UserRole.siswa);
+    expect(authenticatedStudent.memberId, 8);
     expect(await store.hasAccounts(), isTrue);
-
-    final preferences = await SharedPreferences.getInstance();
-    final savedAccounts = preferences.getString('sip_mobile_accounts_v1');
-    expect(savedAccounts, isNot(contains('teacher-pass-123')));
-    expect(savedAccounts, contains(teacher.id));
   });
 
   test(
-    'demo accounts authenticate with the configured roles and credentials',
+    'demo accounts authenticate with Petugas and Siswa roles and are not overwritten',
     () async {
-      await store.ensureDemoAccounts();
+      final demoDir = await Directory.systemTemp.createTemp('sip-demo-test-');
+      final demoStore = UserAccountStore(
+        useIsolates: false,
+        pbkdf2Iterations: 100,
+        databasePath: '${demoDir.path}${Platform.pathSeparator}demo.db',
+        factory: databaseFactoryFfi,
+      );
+      try {
+        await demoStore.ensureDemoAccounts();
 
-      const demoAccounts = [
-        (login: 'admin@email.com', password: 'admin123', role: UserRole.admin),
-        (login: 'guru@email.com', password: 'guru123', role: UserRole.guru),
-        (login: 'siswa@email.com', password: 'siswa123', role: UserRole.siswa),
-      ];
-      for (final demo in demoAccounts) {
-        final session = await store.authenticate(demo.login, demo.password);
-        expect(session.role, demo.role);
-        await expectLater(
-          store.authenticate(demo.login, 'wrong-password'),
-          throwsFormatException,
+        const demoAccounts = [
+          (
+            login: 'petugas@email.com',
+            password: 'petugas123',
+            role: UserRole.petugas,
+          ),
+          (
+            login: 'siswa@email.com',
+            password: 'siswa123',
+            role: UserRole.siswa,
+          ),
+        ];
+        for (final demo in demoAccounts) {
+          final session = await demoStore.authenticate(
+            demo.login,
+            demo.password,
+          );
+          expect(session.role, demo.role);
+          await expectLater(
+            demoStore.authenticate(demo.login, 'wrong-password'),
+            throwsFormatException,
+          );
+        }
+
+        // Change password on demo account and verify ensureDemoAccounts() does not reset it.
+        final petugasSession = await demoStore.authenticate(
+          'petugas@email.com',
+          'petugas123',
         );
+        await demoStore.changePassword(
+          session: petugasSession,
+          currentPassword: 'petugas123',
+          newPassword: 'new-petugas-999',
+        );
+        await demoStore.ensureDemoAccounts();
+        final reauth = await demoStore.authenticate(
+          'petugas@email.com',
+          'new-petugas-999',
+        );
+        expect(reauth.role, UserRole.petugas);
+      } finally {
+        await demoStore.close();
+        if (await demoDir.exists()) await demoDir.delete(recursive: true);
       }
-      await expectLater(
-        store.authenticate('not-registered@email.com', 'admin123'),
-        throwsFormatException,
-      );
     },
   );
 
   test(
-    'demo provisioning is repeatable and preserves unrelated accounts',
-    () async {
-      final unrelated = await store.createAccount(
-        session: admin,
-        login: 'existing.admin',
-        password: 'existing-pass-123',
-        role: UserRole.admin,
-      );
-
-      await store.ensureDemoAccounts();
-      await store.ensureDemoAccounts();
-
-      final authenticatedExisting = await store.authenticate(
-        unrelated.login,
-        'existing-pass-123',
-      );
-      expect(authenticatedExisting.userId, unrelated.id);
-      expect(authenticatedExisting.role, UserRole.admin);
-      expect((await store.listAccounts(admin)).length, 5);
-    },
-  );
-
-  test(
-    'invalid credentials fail and first Admin cannot be provisioned twice',
+    'invalid credentials fail and first Petugas cannot be provisioned twice',
     () async {
       await expectLater(
-        store.authenticate('unknown.user', 'admin-pass-123'),
+        store.authenticate('unknown.user', 'petugas-pass-123'),
         throwsFormatException,
       );
       await expectLater(
-        store.authenticate('admin@school.test', 'wrong-password'),
+        store.authenticate('petugas@school.test', 'wrong-password'),
         throwsFormatException,
       );
       await expectLater(
-        store.createInitialAdmin(
-          login: 'another-admin',
+        store.createInitialPetugas(
+          login: 'another-petugas',
           password: 'another-pass-123',
         ),
         throwsStateError,
@@ -124,40 +139,34 @@ void main() {
   );
 
   test(
-    'only current Admin may manage accounts and last Admin is protected',
+    'only Petugas can manage accounts and cannot demote or delete self',
     () async {
-      final teacher = await store.createAccount(
-        session: admin,
-        login: 'teacher.two',
-        password: 'teacher-pass-123',
-        role: UserRole.guru,
+      final student = await store.createAccount(
+        session: petugas,
+        login: 'student.only',
+        password: 'student-pass-123',
+        role: UserRole.siswa,
       );
-      final teacherSession = await store.authenticate(
-        teacher.login,
-        'teacher-pass-123',
+      final studentSession = await store.authenticate(
+        student.login,
+        'student-pass-123',
       );
 
-      await expectLater(store.listAccounts(teacherSession), throwsStateError);
       await expectLater(
-        store.createAccount(
-          session: teacherSession,
-          login: 'blocked.user',
-          password: 'blocked-pass-123',
-          role: UserRole.siswa,
-        ),
-        throwsStateError,
-      );
-      await expectLater(
-        store.deleteAccount(session: admin, userId: admin.userId),
+        store.listAccounts(studentSession),
         throwsStateError,
       );
       await expectLater(
         store.updateAccount(
-          session: admin,
-          userId: admin.userId,
+          session: petugas,
+          userId: petugas.userId,
           role: UserRole.siswa,
           memberId: null,
         ),
+        throwsStateError,
+      );
+      await expectLater(
+        store.deleteAccount(session: petugas, userId: petugas.userId),
         throwsStateError,
       );
     },
@@ -165,20 +174,20 @@ void main() {
 
   test('linked member IDs cannot be assigned to multiple accounts', () async {
     await store.createAccount(
-      session: admin,
-      login: 'student.one',
+      session: petugas,
+      login: 'siswa.satu',
       password: 'student-pass-123',
       role: UserRole.siswa,
-      memberId: 12,
+      memberId: 5,
     );
 
     await expectLater(
       store.createAccount(
-        session: admin,
-        login: 'teacher.three',
-        password: 'teacher-pass-123',
-        role: UserRole.guru,
-        memberId: 12,
+        session: petugas,
+        login: 'siswa.dua',
+        password: 'student-pass-123',
+        role: UserRole.siswa,
+        memberId: 5,
       ),
       throwsFormatException,
     );

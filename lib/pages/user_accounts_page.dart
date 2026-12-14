@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/library_models.dart';
 import '../services/user_account_store.dart';
+import '../utils/error_helper.dart';
 import 'access_denied_page.dart';
 
 class UserAccountsPage extends StatefulWidget {
@@ -30,7 +31,7 @@ class _UserAccountsPageState extends State<UserAccountsPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.session.role == UserRole.admin) _loadAccounts();
+    if (widget.session.role == UserRole.petugas) _loadAccounts();
   }
 
   Future<void> _loadAccounts() async {
@@ -44,7 +45,7 @@ class _UserAccountsPageState extends State<UserAccountsPage> {
     } on Exception catch (error) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      _showMessage('Daftar akun gagal dimuat: $error');
+      _showMessage('Daftar akun gagal dimuat: ${friendlyErrorMessage(error)}');
     }
   }
 
@@ -117,7 +118,11 @@ class _UserAccountsPageState extends State<UserAccountsPage> {
       await action();
       await _loadAccounts();
     } on Exception catch (error) {
-      if (mounted) _showMessage('Perubahan akun gagal disimpan: $error');
+      if (mounted) {
+        _showMessage(
+          'Perubahan akun gagal disimpan: ${friendlyErrorMessage(error)}',
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -131,7 +136,7 @@ class _UserAccountsPageState extends State<UserAccountsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.session.role != UserRole.admin) {
+    if (widget.session.role != UserRole.petugas) {
       return const AccessDeniedPage();
     }
     final normalizedQuery = _query.trim().toLowerCase();

@@ -284,4 +284,43 @@ void main() {
     expect((await reopened.load()).members, hasLength(1));
     await reopened.close();
   });
+
+  test('memberType, kelas, recordedBy, and backup/restore round-trip', () async {
+    await initialize();
+    final createdMember = await store.addMember(
+      const Member(
+        id: 0,
+        name: 'Budi Santoso',
+        phone: '081234567000',
+        email: 'budi@school.test',
+        memberType: 'Siswa',
+        kelas: 'XI TKJ 2',
+      ),
+    );
+    expect(createdMember.memberType, 'Siswa');
+    expect(createdMember.kelas, 'XI TKJ 2');
+
+    final firstSnap = await store.load();
+    final loan = await store.createLoan(
+      memberId: createdMember.id,
+      bookId: firstSnap.books.first.id,
+      borrowedAt: DateTime(2026, 12, 13),
+      dueAt: DateTime(2026, 12, 20),
+      quantity: 1,
+      ownerUserId: 'usr-siswa',
+      recordedBy: 'Petugas Perpus',
+    );
+    expect(loan.recordedBy, 'Petugas Perpus');
+
+    final backupJson = await store.exportBackupJson();
+
+    await store.resetForTesting();
+    await store.importBackupJson(backupJson);
+    final restored = await store.load();
+    expect(restored.books, hasLength(1));
+    expect(restored.members, hasLength(2));
+    expect(restored.members.last.kelas, 'XI TKJ 2');
+    expect(restored.loans, hasLength(1));
+    expect(restored.loans.single.recordedBy, 'Petugas Perpus');
+  });
 }

@@ -14,8 +14,8 @@ class LoanReportPdfService {
     List<Book> books = const [],
     List<Member> members = const [],
   }) async {
-    if (session.role != UserRole.admin) {
-      throw StateError('Laporan hanya dapat dibuat oleh Admin.');
+    if (session.role != UserRole.petugas) {
+      throw StateError('Laporan hanya dapat dibuat oleh Petugas.');
     }
     final document = pw.Document();
     final reportName = report.period == LoanReportPeriod.daily
@@ -54,9 +54,16 @@ class LoanReportPdfService {
       }),
     ];
     final memberRows = <List<String>>[
-      ['ID', 'Nama', 'Email', 'Telepon'],
+      ['ID', 'Nama', 'Tipe', 'Kelas', 'Email', 'Telepon'],
       ...members.map(
-        (member) => ['${member.id}', member.name, member.email, member.phone],
+        (member) => [
+          '${member.id}',
+          member.name,
+          member.memberType,
+          member.kelas.isEmpty ? '-' : member.kelas,
+          member.email,
+          member.phone,
+        ],
       ),
     ];
 

@@ -4,6 +4,7 @@ import 'package:flutter_application_1/models/user_profile.dart';
 import 'package:flutter_application_1/pages/access_denied_page.dart';
 import 'package:flutter_application_1/services/user_account_store.dart';
 import 'package:flutter_application_1/services/user_profile_local_store.dart';
+import 'package:flutter_application_1/utils/error_helper.dart';
 
 class AccountSettingsPage extends StatefulWidget {
   const AccountSettingsPage({
@@ -11,11 +12,13 @@ class AccountSettingsPage extends StatefulWidget {
     required this.session,
     required this.userProfile,
     required this.onProfileUpdated,
+    this.accountStore,
   });
 
   final AuthenticatedSession session;
   final UserProfile userProfile;
   final Future<bool> Function(UserProfile profile) onProfileUpdated;
+  final UserAccountStore? accountStore;
 
   @override
   State<AccountSettingsPage> createState() => _AccountSettingsPageState();
@@ -64,7 +67,11 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(content: Text('Data profil lokal gagal dimuat: $error')),
+          SnackBar(
+            content: Text(
+              'Data profil lokal gagal dimuat: ${friendlyErrorMessage(error)}',
+            ),
+          ),
         );
     }
   }
@@ -259,11 +266,142 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                   ),
                 ],
               ),
+              if (widget.accountStore != null) ...[
+                const SizedBox(height: 28),
+                const Text(
+                  'Keamanan Akun',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  key: const Key('account_settings_change_password'),
+                  onPressed: _isSaving ? null : _showChangePasswordDialog,
+                  icon: const Icon(Icons.lock_reset_outlined),
+                  label: const Text('Ubah Kata Sandi'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(50),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _showChangePasswordDialog() async {
+    final accountStore = widget.accountStore;
+    if (accountStore == null) return;
+
+    final dialogFormKey = GlobalKey<FormState>();
+    final currentController = TextEditingController();
+    final newController = TextEditingController();
+    final confirmController = TextEditingController();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Ubah Kata Sandi'),
+        content: Form(
+          key: dialogFormKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: currentController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Kata sandi saat ini',
+                  ),
+                  validator: (value) => (value == null || value.isEmpty)
+                      ? 'Kata sandi saat ini wajib diisi'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: newController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Kata sandi baru (min. 8 karakter)',
+                  ),
+                  validator: (value) {
+                    if (value == null || value.length < 8) {
+                      return 'Kata sandi baru minimal 8 karakter';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: confirmController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Konfirmasi kata sandi baru',
+                  ),
+                  validator: (value) {
+                    if (value != newController.text) {
+                      return 'Konfirmasi kata sandi tidak cocok';
+                    }
+                    return null;
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (dialogFormKey.currentState?.validate() == true) {
+                Navigator.of(dialogContext).pop(true);
+              }
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) {
+      currentController.dispose();
+      newController.dispose();
+      confirmController.dispose();
+      return;
+    }
+
+    try {
+      await accountStore.changePassword(
+        session: widget.session,
+        currentPassword: currentController.text,
+        newPassword: newController.text,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Kata sandi berhasil diperbarui.')),
+        );
+    } on Exception catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(friendlyErrorMessage(error))),
+        );
+    } finally {
+      currentController.dispose();
+      newController.dispose();
+      confirmController.dispose();
+    }
   }
 }
 

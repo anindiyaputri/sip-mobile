@@ -3,20 +3,35 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
 
-const _pbkdf2Iterations = 120000;
+import 'library_database.dart';
+
+const defaultPbkdf2Iterations = 10000;
 
 enum UserRole {
-  admin,
-  guru,
+  petugas,
   siswa;
 
   String get label => switch (this) {
-    UserRole.admin => 'Admin',
-    UserRole.guru => 'Guru',
+    UserRole.petugas => 'Petugas',
     UserRole.siswa => 'Siswa',
   };
+
+  static UserRole? tryParse(String? raw) {
+    switch (raw) {
+      case 'petugas':
+      case 'admin':
+        return UserRole.petugas;
+      case 'siswa':
+      case 'guru':
+        return UserRole.siswa;
+      default:
+        return null;
+    }
+  }
 }
 
 class UserAccount {
@@ -45,87 +60,72 @@ class AuthenticatedSession {
 }
 
 class UserAccountStore {
-  const UserAccountStore({this.useIsolates = true});
+  UserAccountStore({
+    this.useIsolates = true,
+    this.pbkdf2Iterations = defaultPbkdf2Iterations,
+    this.databasePath,
+    this.factory,
+  });
 
   final bool useIsolates;
-  static const _storageKey = 'sip_mobile_accounts_v1';
+  final int pbkdf2Iterations;
+  final String? databasePath;
+  final DatabaseFactory? factory;
+
+  static const _legacyStorageKey = 'sip_mobile_accounts_v1';
+  static const _demoSeedKey = 'demo_accounts_seeded_v2';
+  Future<Database>? _databaseFuture;
+
+  Future<Database> get _database => _databaseFuture ??= openLibraryDatabase(
+    databasePath: databasePath,
+    factory: factory,
+  );
 
   Future<bool> hasAccounts() async => (await _readAccounts()).isNotEmpty;
 
   Future<void> ensureDemoAccounts() async {
+    final database = await _database;
+    final seeded = await database.query(
+      'app_metadata',
+      where: 'key = ?',
+      whereArgs: [_demoSeedKey],
+      limit: 1,
+    );
+    if (seeded.isNotEmpty) return;
+
     final accounts = await _readAccounts();
-    const demoAccounts = [
-      (
-        login: 'admin@email.com',
-        password: 'admin123',
-        role: UserRole.admin,
-        memberId: null,
-      ),
-      (
-        login: 'guru@email.com',
-        password: 'guru123',
-        role: UserRole.guru,
-        memberId: 1,
-      ),
-      (
-        login: 'siswa@email.com',
-        password: 'siswa123',
-        role: UserRole.siswa,
-        memberId: 2,
-      ),
-    ];
-    var changed = false;
+    if (accounts.isEmpty) {
+      const demoAccounts = [
+        (
+          login: 'petugas@email.com',
+          password: 'petugas123',
+          role: UserRole.petugas,
+          memberId: null,
+        ),
+        (
+          login: 'siswa@email.com',
+          password: 'siswa123',
+          role: UserRole.siswa,
+          memberId: 2,
+        ),
+      ];
 
-    for (final demo in demoAccounts) {
-      final normalizedLogin = _normalizeLogin(demo.login);
-      final index = accounts.indexWhere(
-        (account) => _normalizeLogin(account.login) == normalizedLogin,
-      );
-      final existing = index < 0 ? null : accounts[index];
-      final memberIdIsAvailable =
-          demo.memberId == null ||
-          !accounts.any(
-            (account) =>
-                account.memberId == demo.memberId && account.id != existing?.id,
-          );
-      final memberId = memberIdIsAvailable ? demo.memberId : existing?.memberId;
-
-      if (existing == null) {
-        accounts.add(
-          await _newAccount(
-            login: demo.login,
-            password: demo.password,
-            role: demo.role,
-            memberId: memberId,
-            useIsolate: useIsolates,
-          ),
+      for (final demo in demoAccounts) {
+        final account = await _newAccount(
+          login: demo.login,
+          password: demo.password,
+          role: demo.role,
+          memberId: demo.memberId,
         );
-        changed = true;
-        continue;
-      }
-
-      final passwordHash = await _deriveAccountPassword(
-        demo.password,
-        existing.salt,
-        useIsolate: useIsolates,
-      );
-      final passwordMatches = _matchesPassword(existing, passwordHash);
-      if (existing.role != demo.role ||
-          existing.memberId != memberId ||
-          !passwordMatches) {
-        var updated = existing.withRoleAndMember(demo.role, memberId);
-        if (!passwordMatches) {
-          updated = await updated.withPassword(
-            demo.password,
-            useIsolate: useIsolates,
-          );
-        }
-        accounts[index] = updated;
-        changed = true;
+        await database.insert('users', account.toRow());
       }
     }
 
-    if (changed) await _writeAccounts(accounts);
+    await database.insert(
+      'app_metadata',
+      {'key': _demoSeedKey, 'value': '1'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   Future<AuthenticatedSession> authenticate(
@@ -148,7 +148,8 @@ class UserAccountStore {
           await _deriveAccountPassword(
             password,
             account.salt,
-            useIsolate: useIsolates,
+            iterations: pbkdf2Iterations,
+            useIsolate: _shouldUseIsolate,
           ),
         )) {
       throw const FormatException(
@@ -159,28 +160,28 @@ class UserAccountStore {
     return AuthenticatedSession._(account.publicAccount);
   }
 
-  Future<UserAccount> createInitialAdmin({
+  Future<UserAccount> createInitialPetugas({
     required String login,
     required String password,
   }) async {
     final accounts = await _readAccounts();
     if (accounts.isNotEmpty) {
-      throw StateError('Akun Admin awal sudah dibuat.');
+      throw StateError('Akun Petugas awal sudah dibuat.');
     }
     _validateCredentials(login, password);
     final account = await _newAccount(
       login: login,
       password: password,
-      role: UserRole.admin,
-      useIsolate: useIsolates,
+      role: UserRole.petugas,
     );
-    await _writeAccounts([account]);
+    final database = await _database;
+    await database.insert('users', account.toRow());
     return account.publicAccount;
   }
 
   Future<List<UserAccount>> listAccounts(AuthenticatedSession session) async {
     final accounts = await _readAccounts();
-    _requireAdmin(session, accounts);
+    _requirePetugas(session, accounts);
     return accounts.map((account) => account.publicAccount).toList();
   }
 
@@ -192,7 +193,7 @@ class UserAccountStore {
     int? memberId,
   }) async {
     final accounts = await _readAccounts();
-    _requireAdmin(session, accounts);
+    _requirePetugas(session, accounts);
     _validateCredentials(login, password);
     if (accounts.any(
       (account) => _normalizeLogin(account.login) == _normalizeLogin(login),
@@ -211,9 +212,9 @@ class UserAccountStore {
       password: password,
       role: role,
       memberId: memberId,
-      useIsolate: useIsolates,
     );
-    await _writeAccounts([...accounts, account]);
+    final database = await _database;
+    await database.insert('users', account.toRow());
     return account.publicAccount;
   }
 
@@ -225,12 +226,12 @@ class UserAccountStore {
     String? newPassword,
   }) async {
     final accounts = await _readAccounts();
-    _requireAdmin(session, accounts);
+    _requirePetugas(session, accounts);
     final index = accounts.indexWhere((account) => account.id == userId);
     if (index < 0) throw StateError('Akun tidak ditemukan.');
-    if (session.userId == userId && role != UserRole.admin) {
+    if (session.userId == userId && role != UserRole.petugas) {
       throw StateError(
-        'Peran akun Admin yang sedang digunakan tidak dapat diubah.',
+        'Peran akun Petugas yang sedang digunakan tidak dapat diubah.',
       );
     }
     if (memberId != null &&
@@ -241,11 +242,11 @@ class UserAccountStore {
         'Anggota tersebut sudah ditautkan ke akun lain.',
       );
     }
-    if (accounts[index].role == UserRole.admin &&
-        role != UserRole.admin &&
-        accounts.where((account) => account.role == UserRole.admin).length ==
+    if (accounts[index].role == UserRole.petugas &&
+        role != UserRole.petugas &&
+        accounts.where((account) => account.role == UserRole.petugas).length ==
             1) {
-      throw StateError('Minimal satu akun Admin harus tetap tersedia.');
+      throw StateError('Minimal satu akun Petugas harus tetap tersedia.');
     }
 
     var updated = accounts[index].withRoleAndMember(role, memberId);
@@ -253,11 +254,52 @@ class UserAccountStore {
       _validatePassword(newPassword);
       updated = await updated.withPassword(
         newPassword,
-        useIsolate: useIsolates,
+        iterations: pbkdf2Iterations,
+        useIsolate: _shouldUseIsolate,
       );
     }
-    accounts[index] = updated;
-    await _writeAccounts(accounts);
+    final database = await _database;
+    await database.update(
+      'users',
+      updated.toRow(),
+      where: 'id = ?',
+      whereArgs: [userId],
+    );
+  }
+
+  Future<void> changePassword({
+    required AuthenticatedSession session,
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final accounts = await _readAccounts();
+    final index = accounts.indexWhere((account) => account.id == session.userId);
+    if (index < 0) throw StateError('Akun tidak ditemukan.');
+    final current = accounts[index];
+
+    final currentHash = await _deriveAccountPassword(
+      currentPassword,
+      current.salt,
+      iterations: pbkdf2Iterations,
+      useIsolate: _shouldUseIsolate,
+    );
+    if (!_matchesPassword(current, currentHash)) {
+      throw const FormatException('Kata sandi saat ini tidak sesuai.');
+    }
+
+    _validatePassword(newPassword);
+    final updated = await current.withPassword(
+      newPassword,
+      iterations: pbkdf2Iterations,
+      useIsolate: _shouldUseIsolate,
+    );
+    final database = await _database;
+    await database.update(
+      'users',
+      updated.toRow(),
+      where: 'id = ?',
+      whereArgs: [current.id],
+    );
   }
 
   Future<void> deleteAccount({
@@ -265,19 +307,19 @@ class UserAccountStore {
     required String userId,
   }) async {
     final accounts = await _readAccounts();
-    _requireAdmin(session, accounts);
+    _requirePetugas(session, accounts);
     if (session.userId == userId) {
       throw StateError('Akun yang sedang digunakan tidak dapat dihapus.');
     }
     final index = accounts.indexWhere((account) => account.id == userId);
     if (index < 0) throw StateError('Akun tidak ditemukan.');
-    if (accounts[index].role == UserRole.admin &&
-        accounts.where((account) => account.role == UserRole.admin).length ==
+    if (accounts[index].role == UserRole.petugas &&
+        accounts.where((account) => account.role == UserRole.petugas).length ==
             1) {
-      throw StateError('Minimal satu akun Admin harus tetap tersedia.');
+      throw StateError('Minimal satu akun Petugas harus tetap tersedia.');
     }
-    accounts.removeAt(index);
-    await _writeAccounts(accounts);
+    final database = await _database;
+    await database.delete('users', where: 'id = ?', whereArgs: [userId]);
   }
 
   Future<String?> userIdForMember(int memberId) async {
@@ -287,11 +329,18 @@ class UserAccountStore {
     return null;
   }
 
+  Future<void> close() async {
+    final future = _databaseFuture;
+    _databaseFuture = null;
+    if (future != null) await (await future).close();
+  }
+
+  bool get _shouldUseIsolate => useIsolates && !kIsWeb;
+
   Future<_StoredAccount> _newAccount({
     required String login,
     required String password,
     required UserRole role,
-    required bool useIsolate,
     int? memberId,
   }) async {
     final random = Random.secure();
@@ -308,63 +357,66 @@ class UserAccountStore {
       passwordHash: await _deriveAccountPassword(
         password,
         salt,
-        useIsolate: useIsolate,
+        iterations: pbkdf2Iterations,
+        useIsolate: _shouldUseIsolate,
       ),
     );
   }
 
   Future<List<_StoredAccount>> _readAccounts() async {
-    final preferences = await SharedPreferences.getInstance();
-    final json = preferences.getString(_storageKey);
-    if (json == null) return [];
-
-    final decoded = jsonDecode(json);
-    if (decoded is! Map<String, dynamic> ||
-        decoded['version'] != 1 ||
-        decoded['accounts'] is! List) {
-      throw const FormatException('Data akun lokal memiliki format salah.');
+    final database = await _database;
+    final rows = await database.query('users', orderBy: 'login');
+    if (rows.isNotEmpty) {
+      return rows.map(_StoredAccount.fromRow).toList();
     }
-    final accounts = (decoded['accounts'] as List).map((value) {
-      if (value is! Map<String, dynamic>) {
-        throw const FormatException('Data akun lokal memiliki format salah.');
+
+    // One-time migration from legacy SharedPreferences storage if present.
+    final preferences = await SharedPreferences.getInstance();
+    final legacyJson = preferences.getString(_legacyStorageKey);
+    if (legacyJson == null) return [];
+
+    try {
+      final decoded = jsonDecode(legacyJson);
+      if (decoded is Map<String, dynamic> && decoded['accounts'] is List) {
+        final migrated = <_StoredAccount>[];
+        for (final item in decoded['accounts'] as List) {
+          if (item is Map<String, dynamic>) {
+            final account = _StoredAccount.fromLegacyJson(item);
+            if (account != null) migrated.add(account);
+          }
+        }
+        if (migrated.isNotEmpty) {
+          await database.transaction((txn) async {
+            for (final acc in migrated) {
+              await txn.insert(
+                'users',
+                acc.toRow(),
+                conflictAlgorithm: ConflictAlgorithm.ignore,
+              );
+            }
+          });
+          await preferences.remove(_legacyStorageKey);
+          final refreshed = await database.query('users', orderBy: 'login');
+          return refreshed.map(_StoredAccount.fromRow).toList();
+        }
       }
-      return _StoredAccount.fromJson(value);
-    }).toList();
-    final ids = accounts.map((account) => account.id).toSet();
-    final logins = accounts
-        .map((account) => _normalizeLogin(account.login))
-        .toSet();
-    if (ids.length != accounts.length || logins.length != accounts.length) {
-      throw const FormatException(
-        'Data akun lokal memiliki identitas duplikat.',
-      );
+    } on FormatException {
+      // Ignore corrupted legacy data and fall back to fresh SQLite state.
     }
-    return accounts;
+    return [];
   }
 
-  Future<void> _writeAccounts(List<_StoredAccount> accounts) async {
-    final preferences = await SharedPreferences.getInstance();
-    final saved = await preferences.setString(
-      _storageKey,
-      jsonEncode({
-        'version': 1,
-        'accounts': accounts.map((account) => account.toJson()).toList(),
-      }),
-    );
-    if (!saved) throw StateError('Data akun gagal disimpan di perangkat ini.');
-  }
-
-  void _requireAdmin(
+  void _requirePetugas(
     AuthenticatedSession session,
     List<_StoredAccount> accounts,
   ) {
     final currentAccount = accounts.where(
       (account) => account.id == session.userId,
     );
-    if (session.role != UserRole.admin ||
+    if (session.role != UserRole.petugas ||
         currentAccount.length != 1 ||
-        currentAccount.single.role != UserRole.admin) {
-      throw StateError('Akses hanya tersedia untuk Admin.');
+        currentAccount.single.role != UserRole.petugas) {
+      throw StateError('Akses hanya tersedia untuk Petugas.');
     }
   }
 
@@ -429,6 +481,7 @@ class _StoredAccount {
 
   Future<_StoredAccount> withPassword(
     String password, {
+    required int iterations,
     required bool useIsolate,
   }) async {
     final random = Random.secure();
@@ -438,6 +491,7 @@ class _StoredAccount {
     final hash = await _deriveAccountPassword(
       password,
       salt,
+      iterations: iterations,
       useIsolate: useIsolate,
     );
     return _StoredAccount(
@@ -450,37 +504,58 @@ class _StoredAccount {
     );
   }
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toRow() => {
     'id': id,
     'login': login,
     'role': role.name,
-    'memberId': memberId,
+    'member_id': memberId,
     'salt': salt,
-    'passwordHash': passwordHash,
+    'password_hash': passwordHash,
   };
 
-  factory _StoredAccount.fromJson(Map<String, dynamic> json) {
+  factory _StoredAccount.fromRow(Map<String, Object?> row) {
+    final id = row['id']! as String;
+    final login = row['login']! as String;
+    final roleName = row['role']! as String;
+    final memberId = row['member_id'] as int?;
+    final salt = row['salt']! as String;
+    final passwordHash = row['password_hash']! as String;
+    final role = UserRole.tryParse(roleName);
+    if (role == null) {
+      throw const FormatException('Data akun lokal memiliki peran tidak valid.');
+    }
+    return _StoredAccount(
+      id: id,
+      login: login,
+      role: role,
+      memberId: memberId,
+      salt: salt,
+      passwordHash: passwordHash,
+    );
+  }
+
+  static _StoredAccount? fromLegacyJson(Map<String, dynamic> json) {
     final id = json['id'];
     final login = json['login'];
     final roleName = json['role'];
     final memberId = json['memberId'];
     final salt = json['salt'];
     final passwordHash = json['passwordHash'];
-    final role = UserRole.values.where((value) => value.name == roleName);
+    final role = UserRole.tryParse(roleName is String ? roleName : null);
     if (id is! String ||
         id.isEmpty ||
         login is! String ||
         login.trim().isEmpty ||
-        role.length != 1 ||
+        role == null ||
         (memberId != null && memberId is! int) ||
         salt is! String ||
         passwordHash is! String) {
-      throw const FormatException('Data akun lokal memiliki format salah.');
+      return null;
     }
     return _StoredAccount(
       id: id,
       login: login,
-      role: role.single,
+      role: role,
       memberId: memberId as int?,
       salt: salt,
       passwordHash: passwordHash,
@@ -491,15 +566,16 @@ class _StoredAccount {
 Future<String> _deriveAccountPassword(
   String password,
   String salt, {
+  required int iterations,
   required bool useIsolate,
 }) {
   if (!useIsolate) {
     return Future.value(
-      _deriveAccountPasswordInIsolate(password, salt, _pbkdf2Iterations),
+      _deriveAccountPasswordInIsolate(password, salt, iterations),
     );
   }
   return Isolate.run(
-    () => _deriveAccountPasswordInIsolate(password, salt, _pbkdf2Iterations),
+    () => _deriveAccountPasswordInIsolate(password, salt, iterations),
   );
 }
 

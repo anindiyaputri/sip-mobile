@@ -10,6 +10,7 @@ import 'package:flutter_application_1/pages/access_denied_page.dart';
 import 'package:flutter_application_1/pages/account_settings_page.dart';
 import 'package:flutter_application_1/services/user_account_store.dart';
 import 'package:flutter_application_1/services/user_profile_photo_store.dart';
+import 'package:flutter_application_1/utils/error_helper.dart';
 
 enum _ProfilePhotoSource { camera, gallery, device }
 
@@ -20,12 +21,18 @@ class ProfilePage extends StatefulWidget {
     required this.userProfile,
     required this.onProfileUpdated,
     required this.onLogout,
+    this.accountStore,
+    this.onExportBackup,
+    this.onImportBackup,
   });
 
   final AuthenticatedSession session;
   final UserProfile userProfile;
   final Future<bool> Function(UserProfile profile) onProfileUpdated;
   final VoidCallback onLogout;
+  final UserAccountStore? accountStore;
+  final Future<void> Function()? onExportBackup;
+  final Future<void> Function()? onImportBackup;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -127,7 +134,9 @@ class _ProfilePageState extends State<ProfilePage> {
       _showPhotoMessage('File foto tidak dapat disimpan: ${error.message}');
     } on Exception catch (error) {
       if (!mounted) return;
-      _showPhotoMessage('Foto profil gagal diperbarui: $error');
+      _showPhotoMessage(
+        'Foto profil gagal diperbarui: ${friendlyErrorMessage(error)}',
+      );
     } finally {
       if (mounted) setState(() => _isChangingPhoto = false);
     }
@@ -256,6 +265,36 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ],
             ),
+            if (widget.session.role == UserRole.petugas &&
+                (widget.onExportBackup != null ||
+                    widget.onImportBackup != null)) ...[
+              const SizedBox(height: 24),
+              const _SectionTitle(title: 'Cadangan Data Lokal'),
+              const SizedBox(height: 10),
+              _SettingsCard(
+                children: [
+                  if (widget.onExportBackup != null)
+                    _SettingsTile(
+                      key: const Key('profile_export_backup'),
+                      icon: Icons.upload_file_outlined,
+                      title: 'Ekspor Cadangan Database',
+                      subtitle: 'Simpan salinan data buku, anggota, transaksi & akun',
+                      onTap: () => widget.onExportBackup!(),
+                    ),
+                  if (widget.onExportBackup != null &&
+                      widget.onImportBackup != null)
+                    const Divider(height: 1, indent: 56),
+                  if (widget.onImportBackup != null)
+                    _SettingsTile(
+                      key: const Key('profile_import_backup'),
+                      icon: Icons.download_for_offline_outlined,
+                      title: 'Pulihkan Cadangan Database',
+                      subtitle: 'Impor file cadangan JSON ke perangkat ini',
+                      onTap: () => widget.onImportBackup!(),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 24),
             OutlinedButton.icon(
               key: const Key('profile_logout_button'),
@@ -284,6 +323,7 @@ class _ProfilePageState extends State<ProfilePage> {
           session: widget.session,
           userProfile: userProfile,
           onProfileUpdated: onProfileUpdated,
+          accountStore: widget.accountStore,
         ),
       ),
     );

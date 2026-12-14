@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:sqflite/sqflite.dart';
 
 import '../models/library_models.dart';
+import 'library_database.dart';
 
 class LibrarySnapshot {
   LibrarySnapshot({
@@ -21,8 +23,7 @@ class LibrarySnapshot {
 class LibraryLocalStore {
   LibraryLocalStore({this.databasePath, this.factory});
 
-  static const databaseName = 'sip_mobile_library.db';
-  static const _databaseVersion = 1;
+  static const databaseName = libraryDatabaseName;
   static const _seedVersionKey = 'catalog_seed_version';
   static const _seedVersion = '1';
 
@@ -32,77 +33,10 @@ class LibraryLocalStore {
 
   DatabaseFactory get _databaseFactory => factory ?? databaseFactory;
 
-  Future<Database> get _database => _databaseFuture ??= _openDatabase();
-
-  Future<Database> _openDatabase() async {
-    final path =
-        databasePath ??
-        '${await _databaseFactory.getDatabasesPath()}'
-            '${Platform.pathSeparator}$databaseName';
-    return _databaseFactory.openDatabase(
-      path,
-      options: OpenDatabaseOptions(
-        version: _databaseVersion,
-        onConfigure: (database) => database.execute('PRAGMA foreign_keys = ON'),
-        onCreate: (database, version) async {
-          await database.execute('''
-            CREATE TABLE books (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              title TEXT NOT NULL,
-              author TEXT NOT NULL,
-              category TEXT NOT NULL,
-              copies INTEGER NOT NULL CHECK (copies >= 0)
-            )
-          ''');
-          await database.execute('''
-            CREATE TABLE members (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              name TEXT NOT NULL,
-              phone TEXT NOT NULL,
-              email TEXT NOT NULL COLLATE NOCASE UNIQUE
-            )
-          ''');
-          await database.execute('''
-            CREATE TABLE loans (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE RESTRICT,
-              member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE RESTRICT,
-              book_title TEXT NOT NULL,
-              member_name TEXT NOT NULL,
-              borrowed_at TEXT NOT NULL,
-              due_at TEXT NOT NULL,
-              quantity INTEGER NOT NULL CHECK (quantity > 0),
-              status TEXT NOT NULL CHECK (status IN ('Dipinjam', 'Dikembalikan')),
-              returned_at TEXT,
-              owner_user_id TEXT,
-              CHECK (
-                (status = 'Dipinjam' AND returned_at IS NULL) OR
-                (status = 'Dikembalikan' AND returned_at IS NOT NULL)
-              )
-            )
-          ''');
-          await database.execute('''
-            CREATE TABLE app_metadata (
-              key TEXT PRIMARY KEY,
-              value TEXT NOT NULL
-            )
-          ''');
-          await database.execute(
-            'CREATE INDEX loans_member_id_idx ON loans(member_id)',
-          );
-          await database.execute(
-            'CREATE INDEX loans_book_id_idx ON loans(book_id)',
-          );
-          await database.execute(
-            'CREATE INDEX loans_borrowed_at_idx ON loans(borrowed_at)',
-          );
-          await database.execute(
-            'CREATE INDEX loans_returned_at_idx ON loans(returned_at)',
-          );
-        },
-      ),
-    );
-  }
+  Future<Database> get _database => _databaseFuture ??= openLibraryDatabase(
+    databasePath: databasePath,
+    factory: factory,
+  );
 
   Future<LibrarySnapshot> initialize({
     required List<Book> initialBooks,
@@ -210,6 +144,8 @@ class LibraryLocalStore {
       name: member.name,
       phone: member.phone,
       email: member.email,
+      memberType: member.memberType,
+      kelas: member.kelas,
     );
   }
 
@@ -253,6 +189,7 @@ class LibraryLocalStore {
     required DateTime dueAt,
     required int quantity,
     required String? ownerUserId,
+    String? recordedBy,
   }) async {
     if (quantity < 1) {
       throw const FormatException('Jumlah buku minimal satu.');
@@ -291,6 +228,7 @@ class LibraryLocalStore {
         );
       }
       final member = _memberFromRow(memberRows.single);
+      final normalizedRecorder = recordedBy?.trim();
       final id = await transaction.insert('loans', {
         'book_id': book.id,
         'member_id': member.id,
@@ -301,6 +239,7 @@ class LibraryLocalStore {
         'quantity': quantity,
         'status': 'Dipinjam',
         'owner_user_id': ownerUserId,
+        'recorded_by': normalizedRecorder,
       });
       return Loan(
         id: id,
@@ -312,6 +251,7 @@ class LibraryLocalStore {
         dueAt: dueAt,
         quantity: quantity,
         ownerUserId: ownerUserId,
+        recordedBy: normalizedRecorder,
       );
     });
   }
@@ -354,6 +294,73 @@ class LibraryLocalStore {
     });
   }
 
+  Future<String> exportBackupJson() async {
+    final database = await _database;
+    final books = await database.query('books', orderBy: 'id');
+    final members = await database.query('members', orderBy: 'id');
+    final loans = await database.query('loans', orderBy: 'id');
+    final users = await database.query('users', orderBy: 'id');
+    return const JsonEncoder.withIndent('  ').convert({
+      'app': 'SIP Mobile',
+      'backupVersion': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'books': books,
+      'members': members,
+      'loans': loans,
+      'users': users,
+    });
+  }
+
+  Future<void> importBackupJson(String jsonContent) async {
+    final decoded = jsonDecode(jsonContent);
+    if (decoded is! Map<String, dynamic> ||
+        decoded['backupVersion'] != 1 ||
+        decoded['books'] is! List ||
+        decoded['members'] is! List ||
+        decoded['loans'] is! List ||
+        decoded['users'] is! List) {
+      throw const FormatException('Format file cadangan tidak valid.');
+    }
+
+    final books = (decoded['books'] as List).cast<Map<String, dynamic>>();
+    final members = (decoded['members'] as List).cast<Map<String, dynamic>>();
+    final loans = (decoded['loans'] as List).cast<Map<String, dynamic>>();
+    final users = (decoded['users'] as List).cast<Map<String, dynamic>>();
+
+    final database = await _database;
+    await database.transaction((transaction) async {
+      await transaction.delete('loans');
+      await transaction.delete('books');
+      await transaction.delete('members');
+      await transaction.delete('users');
+
+      for (final row in books) {
+        await transaction.insert('books', row);
+      }
+      for (final row in members) {
+        await transaction.insert('members', {
+          'id': row['id'],
+          'name': row['name'],
+          'phone': row['phone'],
+          'email': row['email'],
+          'member_type': row['member_type'] ?? 'Siswa',
+          'kelas': row['kelas'] ?? '',
+        });
+      }
+      for (final row in loans) {
+        await transaction.insert('loans', row);
+      }
+      for (final row in users) {
+        await transaction.insert('users', row);
+      }
+      await transaction.insert(
+        'app_metadata',
+        {'key': _seedVersionKey, 'value': _seedVersion},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+  }
+
   Future<void> close() async {
     final future = _databaseFuture;
     _databaseFuture = null;
@@ -380,6 +387,10 @@ class LibraryLocalStore {
     'name': member.name.trim(),
     'phone': member.phone.trim(),
     'email': member.email.trim(),
+    'member_type': member.memberType.trim().isEmpty
+        ? 'Siswa'
+        : member.memberType.trim(),
+    'kelas': member.kelas.trim(),
   };
 
   Book _bookFromRow(Map<String, Object?> row) => Book(
@@ -395,6 +406,8 @@ class LibraryLocalStore {
     name: row['name']! as String,
     phone: row['phone']! as String,
     email: row['email']! as String,
+    memberType: (row['member_type'] as String?) ?? 'Siswa',
+    kelas: (row['kelas'] as String?) ?? '',
   );
 
   Loan _loanFromRow(Map<String, Object?> row) => Loan(
@@ -410,5 +423,6 @@ class LibraryLocalStore {
         ? null
         : DateTime.parse(row['returned_at']! as String),
     ownerUserId: row['owner_user_id'] as String?,
+    recordedBy: row['recorded_by'] as String?,
   );
 }

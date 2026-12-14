@@ -20,12 +20,16 @@ class Member {
     required this.name,
     required this.phone,
     required this.email,
+    this.memberType = 'Siswa',
+    this.kelas = '',
   });
 
   final int id;
   final String name;
   final String phone;
   final String email;
+  final String memberType;
+  final String kelas;
 }
 
 class Loan {
@@ -40,6 +44,7 @@ class Loan {
     this.quantity = 1,
     this.returnedAt,
     this.ownerUserId,
+    this.recordedBy,
   });
 
   final int id;
@@ -52,6 +57,7 @@ class Loan {
   final int quantity;
   final DateTime? returnedAt;
   final String? ownerUserId;
+  final String? recordedBy;
 
   String get status => returnedAt == null ? 'Dipinjam' : 'Dikembalikan';
 }
